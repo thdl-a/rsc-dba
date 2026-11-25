@@ -377,14 +377,14 @@ function renderTB(){ RW='Rd'; try { return renderTB_(); } finally { RW='Round'; 
 function renderTB_(){
   var me = S.tb.me, A = S.tb.add;
   var h = '<div class="banner ok" style="margin-bottom:10px"><b>How it works:</b> 1) Choose your name. 2) Add what you’re looking to trade for, away, up or down. 3) See who matches.<br><span class="note">Numbers in brackets are the overall pick. <i>Gray italic</i> = owned but not listed. <span class="tag hit">Highlighted</span> = matches your list. Keepers are left out.</span></div>'+
-    '<div class="controls"><label>Your name<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
+    '<div class="controls"><label>GM Name<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
     '<span><button data-act="tbview" data-v="mine"'+(S.tb.view==='mine'?' class="primary"':'')+'>My trades</button> '+
     '<button data-act="tbview" data-v="all"'+(S.tb.view==='all'?' class="primary"':'')+'>Browse all</button></span></div>';
   var matches = me ? tbMatches(me) : [], mBy = {};
   matches.forEach(function(m){ mBy[m.gm] = m; });
 
   // my postings
-  var mine = '<h4>Your list</h4>';
+  var mine = '<h4>'+(me?esc(me)+'’s ':'')+'Trade Board</h4>';
   if (!me) mine += '<div class="note">Choose your name above to add to your list.</div>';
   else {
     var giveType = A.ty!=='LTF', moveType = A.ty==='LTU'||A.ty==='LTD';
