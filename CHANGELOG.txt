@@ -91,8 +91,38 @@ CODE.GS
 - Saves the 4 types and the extra fields; Clear action with PIN check.
 
 =====================================================================
+Nov 25, 2026 (late afternoon)
+=====================================================================
+
+FIX
+- Code.gs: restored getData, which the previous update dropped (the site showed
+  "Could not load the draft board" until the fixed script was redeployed).
+
+TRADE BLOCK (web app)
+- Two views: "My trades" (your list + who matches) and "Browse all"
+  (everyone's lists with filters). Opens on My trades.
+- Your own row no longer repeats in Everyone's lists.
+- Help notes and the "highlighted" legend moved into the How it works banner.
+- Pick labels shortened: "1st Rd Master (7)". Rest of the app still says Round.
+- Postings for picks a GM no longer owns are grayed out ("no longer owned")
+  and left out of matches.
+
+TOTAL PICKS (web app and sheet)
+- GM's Tier now = the tier the GM is signed up to play in (Contracts tab,
+  status Rostered or Unsigned); anyone else shows "Not Playing".
+- # column removed (web app) / hidden (sheet).
+- Sorting by GM's Tier follows the shown tier; Not Playing sorts last.
+- "Not Playing" added to the GM's Tier filter.
+
+SHEET
+- New "Contracts Data" tab imports the Contracts tab of the contracts sheet
+  (Import B2). Import B7 holds that tab's name ("Contracts").
+  First use of a new link: open Contracts Data and click Allow access.
+
+=====================================================================
 PENDING / LATER
 =====================================================================
 - Apps Script copy of Index.html not updated (the /exec page lacks the newest changes).
-- S28-update-steps.txt predates the Import B5/B6 tab-name cells, season auto-detect
-  and Trade Block reset (use Admin > Clear everyone's lists); needs a refresh.
+- S28-update-steps.txt predates the Import B5/B6/B7 tab-name cells, Contracts Data
+  allow-access step, season auto-detect and Trade Block reset (use Admin > Clear
+  everyone's lists); needs a refresh.
