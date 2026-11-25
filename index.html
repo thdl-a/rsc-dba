@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<title>RSC Draft Board</title>
+<style>
+:root{
+  --bg:#f6f6f4; --panel:#ffffff; --ink:#1b1b1b; --muted:#6b6b6b; --line:#e2e2de;
+  --head:#111111; --headInk:#ffd34d; --accent:#ffd34d; --input:#fff6d6;
+  --ok:#1e8e3e; --okBg:#e6f4ea; --bad:#c5221f; --badBg:#fce8e6; --warn:#b06000; --warnBg:#fef3e0;
+  --keeper:#d9d9d9; --traded:#e6f4ea; --band:#f1f1ee; --hl:#fff3b0; --hlHead:#ffd34d;
+  --grad:52,168,83; --gradT:66,133,244;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#151515; --panel:#1f1f1f; --ink:#ececec; --muted:#a0a0a0; --line:#333;
+    --head:#000; --headInk:#ffd34d; --input:#3a3320;
+    --ok:#81c995; --okBg:#1e3a27; --bad:#f28b82; --badBg:#4a2422; --warn:#fdd663; --warnBg:#43391b;
+    --keeper:#444; --traded:#1e3a27; --band:#262626; --hl:#4a4318; --hlHead:#ffd34d;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+header{background:var(--head);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
+header h1{font-size:17px;margin:0;color:var(--headInk);letter-spacing:.3px}
+.meta{font-size:12px;color:#bbb;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.pill{border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px;cursor:pointer;border:0}
+.pill.ok{background:#1e8e3e;color:#fff}.pill.warn{background:#f9ab00;color:#111}.pill.bad{background:#d93025;color:#fff}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:5px 10px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+header button{background:#2a2a2a;color:#fff;border-color:#444}
+nav{display:flex;gap:4px;padding:8px 16px 0;flex-wrap:wrap;background:var(--bg)}
+nav button{border-radius:8px 8px 0 0;border-bottom:0;padding:7px 14px;background:transparent;color:var(--muted)}
+nav button.on{background:var(--panel);color:var(--ink);font-weight:600;border-color:var(--line)}
+main{padding:0 16px 40px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:14px}
+.controls{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-bottom:12px}
+.controls label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+.controls label.inline{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px}
+select,input[type=text]{font:inherit;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:120px}
+.note{color:var(--muted);font-size:12px}
+.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--head);color:var(--headInk);font-weight:600;position:sticky;top:0;z-index:2}
+td.n,th.n{text-align:right}
+tr.keeper td{background:var(--keeper)}
+tr.traded td{background:var(--traded)}
+tr.noowner td{background:var(--warnBg)}
+tr.total td{font-weight:700;border-top:2px solid var(--ink)}
+.chip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle;border:1px solid rgba(0,0,0,.2)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+td.okc{background:var(--okBg);color:var(--ok);font-weight:600}
+td.badc{background:var(--badBg);color:var(--bad);font-weight:600}
+.banner{border-radius:6px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.banner.bad{background:var(--badBg);color:var(--bad)}
+.banner.warn{background:var(--warnBg);color:var(--warn)}
+.banner.ok{background:var(--okBg);color:var(--ok)}
+#checks{margin:10px 16px 0}
+#checks ul{margin:4px 0 0 18px;padding:0}
+/* Trade Check */
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:820px){.sides{grid-template-columns:1fr}}
+.side h3{margin:0 0 8px;font-size:15px}
+.line{display:grid;grid-template-columns:1fr 70px 80px 1.2fr 28px;gap:6px;align-items:center;margin-bottom:6px}
+.line select{min-width:0;width:100%}
+.line .st{font-size:12px;font-weight:600;padding:4px 6px;border-radius:4px}
+.line .st.okc{background:var(--okBg);color:var(--ok)}
+.line .st.badc{background:var(--badBg);color:var(--bad)}
+.line button{padding:2px 0}
+.lhead{display:grid;grid-template-columns:1fr 70px 80px 1.2fr 28px;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
+textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px}
+.pos{color:var(--ok);font-weight:600}.neg{color:var(--bad);font-weight:600}
+/* PicksByTier grid */
+#pbt table{width:auto}
+#pbt td,#pbt th{border-right:1px solid var(--line);vertical-align:top}
+#pbt td.cell{white-space:pre-line;text-align:center;min-width:44px;font-variant-numeric:tabular-nums}
+#pbt td.allk{background:var(--keeper)}
+#pbt tr.r1 td.cell{background:var(--band)}
+#pbt tr.r1 td.cell.allk{background:var(--keeper)}
+#pbt td.hl{background:var(--hl)!important}
+#pbt th.hl{background:var(--hlHead);color:#111}
+#pbt .stick1{position:sticky;left:0;z-index:1}
+#pbt .stick2{position:sticky;left:var(--c1w,84px);z-index:1}
+#pbt th.stick1,#pbt th.stick2{z-index:3}
+#pbt td.tier{color:#111;font-weight:600}
+#pbt tr.first td{border-top:2px solid var(--ink)}
+/* TotalPicks */
+#tp th{cursor:pointer;user-select:none}
+#tp th .arr{font-size:10px;margin-left:3px}
+#tp td.n{font-variant-numeric:tabular-nums}
+.loading{padding:40px;text-align:center;color:var(--muted)}
+.hidden{display:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+h4{margin:0 0 6px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>RSC Draft Board</h1>
+  <div class="meta">
+    <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
+    <span id="updated">–</span>
+    <button id="refreshBtn" title="Re-read the sheet">↻ Refresh</button>
+  </div>
+</header>
+<div id="checks" class="hidden"></div>
+<nav id="tabs"></nav>
+<main><div class="panel" id="view"><div class="loading">Loading picks…</div></div></main>
+
+<script>
+(function(){
+'use strict';
+var API_URL = 'https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9yhMGfrt48XIa_IlapHrd_8kTC5KL-AE8xLMZpHzSblf/exec';
+
+// ---------- state ----------
+var TABS = [
+  ['pf','Pick Finder'],['tc','Trade Check'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
+];
+var S = {
+  tab:'pf',
+  pf:{tier:'',round:1,keepers:false},
+  tc:{a:'',b:'',A:[],B:[]},
+  gp:{gm:''},
+  pbt:{tier:'All',hl:''},
+  tp:{sort:'gm',dir:1,tier:'All',q:''}
+};
+var D = null;          // indexed data
+var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false;
+var AUTO_MS = 120000;  // auto refresh every 2 min while visible and active
+var IDLE_MS = 1800000; // stop auto refresh after 30 min with no activity
+
+try { var saved = JSON.parse(localStorage.getItem('rscdb') || 'null'); if (saved) merge(S, saved); } catch(e) {}
+function persist(){ try { localStorage.setItem('rscdb', JSON.stringify(S)); } catch(e) {} }
+function merge(t,s){ for (var k in s) if (t.hasOwnProperty(k)) { if (t[k] && typeof t[k]==='object' && !Array.isArray(t[k])) merge(t[k],s[k]); else t[k]=s[k]; } }
+
+// ---------- helpers ----------
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function $(id){ return document.getElementById(id); }
+function cmpName(a,b){ return String(a).localeCompare(String(b),undefined,{sensitivity:'base'}) || (a<b?-1:a>b?1:0); }
+function opts(list, cur, blankLabel){
+  // list: array of values or [value,label]; keeps a stale current value visible
+  var h = blankLabel!=null ? '<option value="">'+esc(blankLabel)+'</option>' : '';
+  var found = false;
+  list.forEach(function(x){
+    var v = Array.isArray(x)?x[0]:x, l = Array.isArray(x)?x[1]:x;
+    if (String(v)===String(cur)) found = true;
+    h += '<option value="'+esc(v)+'"'+(String(v)===String(cur)?' selected':'')+'>'+esc(l)+'</option>';
+  });
+  if (!found && cur!=='' && cur!=null) h += '<option value="'+esc(cur)+'" selected>'+esc(cur)+' (unavailable)</option>';
+  return h;
+}
+function color(t){ return (D && D.colors[t]) || '#bbbbbb'; }
+function chip(t){ return '<span class="chip" style="background:'+esc(color(t))+'"></span>'; }
+function pickLabel(p){ return p.t+' R'+p.r+' #'+p.p; }
+function fmtChange(n){ return n>0?'<span class="pos">+'+n+'</span>':n<0?'<span class="neg">'+n+'</span>':'0'; }
+function timeStr(ms){ var d=new Date(ms); return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}); }
+
+// ---------- data ----------
+function index(raw){
+  var d = { builtAt: raw.builtAt, stale: !!raw.stale, error: raw.error||'', colors: raw.colors||{}, errorCells: raw.errorCells||0 };
+  d.tiers = raw.tiers.map(function(t){ return {name:t[0], teams:+t[1]||0, rounds:+t[2]||0, picks:+t[3]||0, rank:+t[4]||0}; });
+  d.tierNames = d.tiers.map(function(t){return t.name;});
+  d.tierBy = {}; d.tiers.forEach(function(t){ d.tierBy[t.name]=t; });
+  d.picks = raw.picks.map(function(r){ return {t:r[0], r:r[1], p:r[2], pr:r[3], o:r[4], w:r[5], f:r[6], k:r[7]}; });
+  d.info = {}; raw.gms.forEach(function(g){ d.info[g[0]] = {rank:g[1], tier:g[2], fr:g[3]}; });
+  var owners = {};
+  d.picks.forEach(function(p){ if (p.w) { owners[p.w]=true; if (!d.info[p.w]) d.info[p.w]={rank:'',tier:'',fr:''}; if (!d.info[p.w].fr && p.f) d.info[p.w].fr=p.f; } });
+  d.gms = Object.keys(owners).sort(cmpName);
+  d.byKey = {}; d.picks.forEach(function(p){ d.byKey[p.t+'|'+p.p] = p; });
+  d.maxRounds = d.tiers.reduce(function(m,t){return Math.max(m,t.rounds);},0);
+  d.picks.forEach(function(p){ if (typeof p.r==='number') d.maxRounds=Math.max(d.maxRounds,p.r); });
+  // checks
+  var issues = [];
+  var unowned = d.picks.filter(function(p){return !p.w;});
+  if (unowned.length) issues.push(unowned.length+' pick(s) with no owner: '+unowned.map(function(p){return pickLabel(p)+(p.o?' (origin '+p.o+')':'');}).join(', '));
+  var badTier = d.picks.filter(function(p){return !d.tierBy[p.t];});
+  if (badTier.length) issues.push(badTier.length+' pick(s) in a tier missing from Tier Settings');
+  var noTier = d.gms.filter(function(g){return !d.info[g].tier;});
+  if (noTier.length) issues.push('GM(s) with no GM’s Tier: '+noTier.join(', '));
+  d.tiers.forEach(function(t){
+    var listed = d.picks.filter(function(p){return p.t===t.name;}).length;
+    if (listed!==t.teams*t.rounds || listed!==t.picks) issues.push(t.name+': '+listed+' picks listed, settings say '+t.teams+'×'+t.rounds+' = '+(t.teams*t.rounds)+' (# of Picks '+t.picks+')');
+  });
+  var seen = {}, dup = [];
+  d.picks.forEach(function(p){ var k=p.t+'|'+p.p; if (seen[k]) dup.push(pickLabel(p)); seen[k]=1; });
+  if (dup.length) issues.push('Duplicate pick numbers: '+dup.join(', '));
+  if (d.errorCells) issues.push(d.errorCells+' error cell(s) in Picks Data');
+  d.issues = issues;
+  return d;
+}
+
+function load(force){
+  if (loading) return;
+  loading = true;
+  $('refreshBtn').disabled = true;
+  $('refreshBtn').textContent = '↻ Loading…';
+  var ok = function(json){
+    loading = false; lastLoad = Date.now();
+    $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
+    try { D = index(JSON.parse(json)); } catch(e) { fail(e); return; }
+    fixState(); renderHeader(); renderTabs(); render();
+  };
+  var bad = function(err){
+    loading = false;
+    $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
+    fail(err);
+  };
+  if (typeof google !== 'undefined' && google.script && google.script.run) {
+    google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getData(!!force);
+  } else {
+    fetch(API_URL + '?action=data' + (force ? '&force=1' : ''))
+      .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+      .then(ok, bad);
+  }
+}
+function fail(err){
+  var msg = esc(err && err.message || err);
+  if (!D) $('view').innerHTML = '<div class="banner bad">Could not load the draft board: '+msg+'. Try Refresh in a minute.</div>';
+  else { $('checks').className=''; $('checks').innerHTML = '<div class="banner bad">Refresh failed: '+msg+'. Showing data from '+timeStr(D.builtAt)+'.</div>'; }
+}
+
+// reset selectors whose value no longer exists (tier removed, GM gone)
+function fixState(){
+  var tn = D.tierNames;
+  if (tn.indexOf(S.pf.tier)<0) S.pf.tier = tn[0]||'';
+  var rr = D.tierBy[S.pf.tier] ? D.tierBy[S.pf.tier].rounds : 1;
+  if (!(S.pf.round>=1 && S.pf.round<=rr)) S.pf.round = 1;
+  if (S.pbt.tier!=='All' && tn.indexOf(S.pbt.tier)<0) S.pbt.tier='All';
+  if (S.pbt.hl && D.gms.indexOf(S.pbt.hl)<0) S.pbt.hl='';
+  if (S.tp.tier!=='All' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
+  if (S.gp.gm && D.gms.indexOf(S.gp.gm)<0) S.gp.gm='';
+  if (!S.gp.gm) S.gp.gm = D.gms[0]||'';
+  // Trade Check GMs and lines are kept on purpose: the checks flag anything no longer valid.
+  if (S.tc.a && D.gms.indexOf(S.tc.a)<0) S.tc.a='';
+  if (S.tc.b && D.gms.indexOf(S.tc.b)<0) S.tc.b='';
+  if (!S.tc.A.length) S.tc.A=[blankLine()];
+  if (!S.tc.B.length) S.tc.B=[blankLine()];
+  persist();
+}
+
+// ---------- header, checks, tabs ----------
+function renderHeader(){
+  var pill = $('statusPill');
+  if (D.stale) { pill.className='pill bad'; pill.textContent='Saved copy'; }
+  else if (D.issues.length) { pill.className='pill warn'; pill.textContent=D.issues.length+' data issue'+(D.issues.length>1?'s':''); }
+  else { pill.className='pill ok'; pill.textContent='All checks OK'; }
+  $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
+  renderChecks();
+}
+function renderChecks(){
+  var el = $('checks');
+  var h = '';
+  if (D.stale) h += '<div class="banner bad">The sheet could not be read ('+esc(D.error)+'). Showing the last saved copy from '+timeStr(D.builtAt)+'.</div>';
+  if (showChecks) {
+    if (D.issues.length) h += '<div class="banner warn"><b>Data checks</b><ul>'+D.issues.map(function(i){return '<li>'+esc(i)+'</li>';}).join('')+'</ul></div>';
+    else h += '<div class="banner ok"><b>Data checks:</b> every tier matches its settings, every pick has an owner, no error cells.</div>';
+  }
+  el.innerHTML = h; el.className = h ? '' : 'hidden';
+}
+function renderTabs(){
+  $('tabs').innerHTML = TABS.map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('');
+}
+function render(){
+  if (!D) return;
+  var f = {pf:renderPF, tc:renderTC, gp:renderGP, pbt:renderPBT, tp:renderTP}[S.tab] || renderPF;
+  $('view').innerHTML = f();
+  if (S.tab==='pbt') sizePBT();
+  persist();
+}
+
+// ---------- Pick Finder ----------
+function pickStatus(p){
+  if (!p.w) return 'No owner';
+  if (p.k) return 'Keeper (locked)';
+  return p.w===p.o ? 'Own pick' : 'Traded';
+}
+function renderPF(){
+  var t = D.tierBy[S.pf.tier]; var rounds = t ? t.rounds : 0;
+  var rlist=[]; for (var i=1;i<=rounds;i++) rlist.push(i);
+  var rows = D.picks.filter(function(p){ return p.t===S.pf.tier && p.r===+S.pf.round && (S.pf.keepers || !p.k); })
+    .sort(function(a,b){ return (+a.p||0)-(+b.p||0); });
+  var all = D.picks.filter(function(p){ return p.t===S.pf.tier && p.r===+S.pf.round; });
+  var kc = all.filter(function(p){return p.k;}).length;
+  var h = '<div class="controls">'+
+    '<label>Tier<select data-k="pf.tier">'+opts(D.tierNames,S.pf.tier)+'</select></label>'+
+    '<label>Round<select data-k="pf.round" data-num="1">'+opts(rlist,S.pf.round)+'</select></label>'+
+    '<label class="inline"><input type="checkbox" data-k="pf.keepers"'+(S.pf.keepers?' checked':'')+'> Include keepers</label>'+
+    '<span class="note">'+chip(S.pf.tier)+esc(S.pf.tier)+': '+rounds+' rounds, '+(t?t.teams:0)+' teams · '+all.length+' picks in this round'+(kc?', '+kc+' keeper'+(kc>1?'s':'')+(S.pf.keepers?'':' hidden'):'')+'</span>'+
+  '</div>';
+  if (!rows.length) return h+'<div class="banner warn">No picks in that tier and round.</div>';
+  h += '<div class="scroll"><table><thead><tr><th class="n">Pick #</th><th class="n">Pick in round</th><th>Current owner</th><th>Franchise</th><th>Original owner</th><th>Keeper player</th><th>Status</th></tr></thead><tbody>';
+  rows.forEach(function(p){
+    var st = pickStatus(p);
+    var cls = st==='Keeper (locked)'?'keeper':st==='Traded'?'traded':st==='No owner'?'noowner':'';
+    h += '<tr class="'+cls+'"><td class="n">'+esc(p.p)+'</td><td class="n">'+esc(p.pr)+'</td><td>'+esc(p.w||'—')+'</td><td>'+esc(p.f)+'</td><td>'+esc(p.o)+'</td><td>'+esc(p.k)+'</td><td>'+esc(st)+'</td></tr>';
+  });
+  return h+'</tbody></table></div>';
+}
+
+// ---------- Trade Check ----------
+function blankLine(){ return {t:'',r:'',p:''}; }
+function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
+function lineCheck(side, i){
+  var L = S.tc[side][i], gm = side==='A'?S.tc.a:S.tc.b;
+  var n = (L.t?1:0)+(L.r!==''?1:0)+(L.p!==''?1:0);
+  if (!n) return {s:'',ok:false,empty:true};
+  if (!gm) return {s:'Pick the GM first',ok:false};
+  if (n<3) return {s:'Fill Tier, Round, Pick #',ok:false};
+  var p = D.byKey[L.t+'|'+L.p];
+  if (!p || String(p.r)!==String(L.r)) return {s:'No such pick',ok:false};
+  if (p.w!==gm) return {s:'Not owned by '+gm+(p.w?' (owner: '+p.w+')':''),ok:false};
+  if (p.k) return {s:'Keeper (locked)',ok:false};
+  // duplicates: same pick earlier on this side, or anywhere on the other side
+  var key = L.t+'|'+L.p;
+  for (var j=0;j<i;j++){ var M=S.tc[side][j]; if (M.t+'|'+M.p===key) return {s:'Duplicate line',ok:false}; }
+  var other = side==='A'?'B':'A';
+  for (j=0;j<S.tc[other].length;j++){ M=S.tc[other][j]; if (M.t+'|'+M.p===key) return {s:'Also on the other side',ok:false}; }
+  return {s:'OK',ok:true,p:p};
+}
+function renderSide(side){
+  var gm = side==='A'?S.tc.a:S.tc.b, letter=side;
+  var tp = gm ? tradable(gm) : [];
+  var h = '<div class="side"><h3>'+letter+' ('+esc(gm||'pick a GM')+') sends</h3>'+
+    '<div class="lhead"><span>Tier</span><span>Round</span><span>Pick #</span><span>Check</span><span></span></div>';
+  S.tc[side].forEach(function(L,i){
+    var tiers = D.tierNames.filter(function(t){ return tp.some(function(p){return p.t===t;}); });
+    var rounds = []; tp.forEach(function(p){ if (p.t===L.t && rounds.indexOf(p.r)<0) rounds.push(p.r); }); rounds.sort(function(a,b){return a-b;});
+    var picks = tp.filter(function(p){ return p.t===L.t && String(p.r)===String(L.r); }).map(function(p){return p.p;}).sort(function(a,b){return (+a||0)-(+b||0);});
+    var c = lineCheck(side,i);
+    h += '<div class="line">'+
+      '<select data-line="'+side+'.'+i+'.t">'+opts(tiers,L.t,'')+'</select>'+
+      '<select data-line="'+side+'.'+i+'.r">'+opts(rounds,L.r,'')+'</select>'+
+      '<select data-line="'+side+'.'+i+'.p">'+opts(picks,L.p,'')+'</select>'+
+      '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
+      '<button data-act="del" data-side="'+side+'" data-i="'+i+'" title="Remove line">×</button></div>';
+  });
+  h += '<button data-act="add" data-side="'+side+'">+ Add line</button> <button data-act="clear" data-side="'+side+'">Clear</button></div>';
+  return h;
+}
+function renderTC(){
+  var a=S.tc.a, b=S.tc.b;
+  var h = '<div class="controls">'+
+    '<label>Side A GM<select data-k="tc.a">'+opts(D.gms,a,'— pick —')+'</select></label>'+
+    '<label>Side B GM<select data-k="tc.b">'+opts(D.gms,b,'— pick —')+'</select></label>'+
+    '<button data-act="swap">⇄ Swap sides</button><button data-act="reset">Clear trade</button>'+
+    '<span class="note">Dropdowns list only tradable picks (owned, not keepers). Checks re-run on every data refresh.</span></div>';
+  if (a && b && a===b) h += '<div class="banner bad">Side A and Side B are the same GM.</div>';
+  h += '<div class="sides">'+renderSide('A')+renderSide('B')+'</div>';
+
+  // summary
+  var okA=[], okB=[], problems=0, lines=0;
+  ['A','B'].forEach(function(s){ S.tc[s].forEach(function(L,i){ var c=lineCheck(s,i); if (c.empty) return; lines++; if (c.ok) (s==='A'?okA:okB).push(c.p); else problems++; }); });
+  var rows = '', tot = {ab:0,aa:0,bb:0,ba:0};
+  D.tierNames.forEach(function(t){
+    var ab = a?D.picks.filter(function(p){return p.w===a&&p.t===t;}).length:0;
+    var bb = b?D.picks.filter(function(p){return p.w===b&&p.t===t;}).length:0;
+    var sa = okA.filter(function(p){return p.t===t;}).length, sb = okB.filter(function(p){return p.t===t;}).length;
+    var aa = ab-sa+sb, ba = bb-sb+sa;
+    tot.ab+=ab; tot.aa+=aa; tot.bb+=bb; tot.ba+=ba;
+    rows += '<tr><td>'+chip(t)+esc(t)+'</td><td class="n">'+ab+'</td><td class="n">'+aa+'</td><td class="n">'+fmtChange(aa-ab)+'</td><td class="n">'+bb+'</td><td class="n">'+ba+'</td><td class="n">'+fmtChange(ba-bb)+'</td></tr>';
+  });
+  rows += '<tr class="total"><td>Total</td><td class="n">'+tot.ab+'</td><td class="n">'+tot.aa+'</td><td class="n">'+fmtChange(tot.aa-tot.ab)+'</td><td class="n">'+tot.bb+'</td><td class="n">'+tot.ba+'</td><td class="n">'+fmtChange(tot.ba-tot.bb)+'</td></tr>';
+  var valid = a && b && a!==b && lines>0 && problems===0;
+  var msg = !a||!b ? '<div class="banner warn">Pick both GMs.</div>'
+    : a===b ? '<div class="banner bad">Same GM on both sides.</div>'
+    : !lines ? '<div class="banner warn">Add at least one pick.</div>'
+    : problems ? '<div class="banner bad">'+problems+' problem line'+(problems>1?'s':'')+'. Only OK lines are counted below.</div>'
+    : '<div class="banner ok">Trade is valid: '+okA.length+' pick'+(okA.length!==1?'s':'')+' for '+okB.length+'.</div>';
+  h += '<h4 style="margin-top:18px">Pick counts before and after</h4>'+msg+
+    '<div class="scroll"><table><thead><tr><th>Tier</th><th class="n">A before</th><th class="n">A after</th><th class="n">A change</th><th class="n">B before</th><th class="n">B after</th><th class="n">B change</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  if (valid) {
+    var txt = 'Trade: '+a+' ⇄ '+b+'\n'+a+' sends: '+okA.map(pickLabel).join(', ')+(okA.length?'':'nothing')+'\n'+b+' sends: '+okB.map(pickLabel).join(', ')+(okB.length?'':'nothing')+'\n(checked '+timeStr(D.builtAt)+')';
+    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly>'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>';
+  }
+  return h;
+}
+
+// ---------- GM Picks ----------
+function renderGP(){
+  var gm = S.gp.gm, inf = D.info[gm]||{};
+  var h = '<div class="controls"><label>GM<select data-k="gp.gm">'+opts(D.gms,gm)+'</select></label>'+
+    '<span class="note">Franchise: <b>'+esc(inf.fr||'—')+'</b> · GM’s Tier: '+(inf.tier?chip(inf.tier)+esc(inf.tier):'—')+'</span></div>';
+  var rows='', T={o:0,w:0,k:0,tr:0};
+  D.tierNames.forEach(function(t){
+    var o = D.picks.filter(function(p){return p.t===t&&p.o===gm;}).length;
+    var mine = D.picks.filter(function(p){return p.t===t&&p.w===gm;});
+    var k = mine.filter(function(p){return p.k;}).length;
+    T.o+=o; T.w+=mine.length; T.k+=k; T.tr+=mine.length-k;
+    rows += '<tr><td>'+chip(t)+esc(t)+'</td><td class="n">'+o+'</td><td class="n">'+mine.length+'</td><td class="n">'+fmtChange(mine.length-o)+'</td><td class="n">'+k+'</td><td class="n">'+(mine.length-k)+'</td></tr>';
+  });
+  rows += '<tr class="total"><td>Total</td><td class="n">'+T.o+'</td><td class="n">'+T.w+'</td><td class="n">'+fmtChange(T.w-T.o)+'</td><td class="n">'+T.k+'</td><td class="n">'+T.tr+'</td></tr>';
+  var order = function(a,b){ return ((D.tierBy[b.t]||{}).rank||0)-((D.tierBy[a.t]||{}).rank||0) || a.r-b.r || (+a.p||0)-(+b.p||0); };
+  var owned = D.picks.filter(function(p){return p.w===gm;}).sort(order);
+  var away = D.picks.filter(function(p){return p.o===gm && p.w!==gm;}).sort(order);
+  h += '<div class="grid2">'+
+    '<div><h4>By tier</h4><div class="scroll"><table><thead><tr><th>Tier</th><th class="n">Original</th><th class="n">Owned</th><th class="n">Net</th><th class="n">Keepers</th><th class="n">Tradable</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
+    '<div><h4>Picks owned ('+owned.length+')</h4><div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th class="n">In rd</th><th>Original owner</th><th>Status</th></tr></thead><tbody>'+
+      owned.map(function(p){ var st = p.k?'Keeper (locked)':p.o===gm?'Own':'Acquired'; return '<tr class="'+(p.k?'keeper':st==='Acquired'?'traded':'')+'"><td>'+chip(p.t)+esc(p.t)+'</td><td class="n">'+esc(p.r)+'</td><td class="n">'+esc(p.p)+'</td><td class="n">'+esc(p.pr)+'</td><td>'+esc(p.o)+'</td><td>'+esc(st)+(p.k?' · '+esc(p.k):'')+'</td></tr>'; }).join('')+
+    '</tbody></table></div></div>'+
+    '<div><h4>Picks traded away ('+away.length+')</h4><div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th>Now owned by</th></tr></thead><tbody>'+
+      (away.length?away.map(function(p){ return '<tr><td>'+chip(p.t)+esc(p.t)+'</td><td class="n">'+esc(p.r)+'</td><td class="n">'+esc(p.p)+'</td><td>'+esc(p.w||'(no owner)')+'</td></tr>'; }).join(''):'<tr><td colspan="4" class="note">None</td></tr>')+
+    '</tbody></table></div></div></div>';
+  return h;
+}
+
+// ---------- Picks by Tier ----------
+function renderPBT(){
+  var tiers = S.pbt.tier==='All' ? D.tierNames : [S.pbt.tier];
+  var gms = D.gms, hl = S.pbt.hl;
+  var cellMap = {};  // tier|round|gm -> [picks]
+  D.picks.forEach(function(p){ if (!p.w) return; var k=p.t+'|'+p.r+'|'+p.w; (cellMap[k]=cellMap[k]||[]).push(p); });
+  var shown = 0;
+  var h = '<div class="controls">'+
+    '<label>Tier<select data-k="pbt.tier">'+opts([['All','All tiers']].concat(D.tierNames),S.pbt.tier)+'</select></label>'+
+    '<label>Highlight GM<select data-k="pbt.hl">'+opts(D.gms,hl,'— none —')+'</select></label>'+
+    '<span class="note">* = keeper pick (locked). Gray cell = every pick in it is a keeper.</span></div>';
+  var body='';
+  tiers.forEach(function(t){
+    var rounds = []; D.picks.forEach(function(p){ if (p.t===t && rounds.indexOf(p.r)<0) rounds.push(p.r); }); rounds.sort(function(a,b){return a-b;});
+    rounds.forEach(function(r,ri){
+      body += '<tr class="'+(ri===0?'first ':'')+(r===1?'r1':'')+'"><td class="tier stick1" style="background:'+esc(color(t))+'">'+(ri===0?esc(t):'')+'</td><td class="tier stick2 n" style="background:'+esc(color(t))+'">'+esc(r)+'</td>';
+      gms.forEach(function(g){
+        var ps = (cellMap[t+'|'+r+'|'+g]||[]).slice().sort(function(a,b){return (+a.p||0)-(+b.p||0);});
+        shown += ps.length;
+        var allk = ps.length && ps.every(function(p){return p.k;});
+        body += '<td class="cell'+(allk?' allk':'')+(g===hl?' hl':'')+'">'+ps.map(function(p){return esc(p.p)+(p.k?'*':'');}).join('\n')+'</td>';
+      });
+      body += '</tr>';
+    });
+  });
+  var expect = D.picks.filter(function(p){ return p.w && tiers.indexOf(p.t)>=0; }).length;
+  h += '<div class="note" style="margin-bottom:6px">'+shown+' picks shown'+(shown===expect?'':' — <b class="bad">expected '+expect+'</b>')+'</div>';
+  h += '<div class="scroll" id="pbt" style="max-height:78vh"><table><thead><tr><th class="stick1">Tier</th><th class="stick2 n">Rd</th>'+
+    gms.map(function(g){ return '<th class="'+(g===hl?'hl':'')+'">'+esc(g)+'</th>'; }).join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  return h;
+}
+function sizePBT(){
+  var c = document.querySelector('#pbt th.stick1');
+  if (c) $('pbt').style.setProperty('--c1w', c.offsetWidth+'px');
+}
+
+// ---------- Total Picks ----------
+function renderTP(){
+  var tiers = D.tierNames;
+  var rows = D.gms.map(function(g){
+    var inf = D.info[g]||{}, c = {}, tot=0;
+    tiers.forEach(function(t){ c[t]=0; });
+    D.picks.forEach(function(p){ if (p.w===g && c.hasOwnProperty(p.t)) { c[p.t]++; tot++; } });
+    return {gm:g, rank:inf.rank===''?0:+inf.rank||0, tier:inf.tier||'', fr:inf.fr||'', c:c, total:tot};
+  });
+  var q = S.tp.q.trim().toLowerCase();
+  rows = rows.filter(function(r){ return (S.tp.tier==='All' || r.tier===S.tp.tier) && (!q || r.gm.toLowerCase().indexOf(q)>=0); });
+  var key = S.tp.sort, dir = S.tp.dir;
+  rows.sort(function(a,b){
+    var v;
+    if (key==='gm') v = cmpName(a.gm,b.gm);
+    else if (key==='tier' || key==='rank') v = a.rank-b.rank;
+    else if (key==='fr') v = cmpName(a.fr,b.fr);
+    else if (key==='total') v = a.total-b.total;
+    else v = (a.c[key]||0)-(b.c[key]||0);
+    return v*dir || cmpName(a.gm,b.gm);
+  });
+  var max = {}; tiers.forEach(function(t){ max[t]=Math.max.apply(null,[1].concat(rows.map(function(r){return r.c[t];}))); });
+  var maxT = Math.max.apply(null,[1].concat(rows.map(function(r){return r.total;})));
+  function th(k,label,num){ var on=S.tp.sort===k; return '<th data-sort="'+esc(k)+'" class="'+(num?'n':'')+'">'+label+(on?'<span class="arr">'+(dir>0?'▲':'▼')+'</span>':'')+'</th>'; }
+  var h = '<div class="controls">'+
+    '<label>GM’s Tier<select data-k="tp.tier">'+opts([['All','All']].concat(tiers),S.tp.tier)+'</select></label>'+
+    '<label>Find GM<input type="text" data-k="tp.q" value="'+esc(S.tp.q)+'" placeholder="part of a name"></label>'+
+    '<span class="note">Click a column header to sort; click again to reverse. '+rows.length+' GM'+(rows.length!==1?'s':'')+'.</span></div>';
+  if (!rows.length) return h+'<div class="banner warn">No GMs match.</div>';
+  h += '<div class="scroll" id="tp" style="max-height:78vh"><table><thead><tr>'+th('rank','#',true)+th('tier','GM’s Tier')+th('gm','GM')+th('fr','Franchise')+
+    tiers.map(function(t){ return th(t,esc(t),true); }).join('')+th('total','Total',true)+'</tr></thead><tbody>';
+  rows.forEach(function(r){
+    h += '<tr><td class="n">'+(r.rank||'')+'</td><td>'+(r.tier?chip(r.tier)+esc(r.tier):'')+'</td><td><b>'+esc(r.gm)+'</b></td><td>'+esc(r.fr)+'</td>';
+    tiers.forEach(function(t){ var v=r.c[t]; h += '<td class="n" style="background:rgba(var(--grad),'+(v/max[t]*0.5).toFixed(3)+')">'+v+'</td>'; });
+    h += '<td class="n" style="font-weight:700;background:rgba(var(--gradT),'+(r.total/maxT*0.5).toFixed(3)+')">'+r.total+'</td></tr>';
+  });
+  return h+'</tbody></table></div>';
+}
+
+// ---------- events ----------
+function setPath(path, val){ var a=path.split('.'), o=S; for (var i=0;i<a.length-1;i++) o=o[a[i]]; o[a[a.length-1]]=val; }
+document.addEventListener('change', function(e){
+  var el = e.target; lastActivity = Date.now();
+  if (el.dataset.k && el.dataset.k!=='tp.q') {
+    var v = el.type==='checkbox' ? el.checked : el.value;
+    if (el.dataset.num) v = +v;
+    setPath(el.dataset.k, v);
+    if (el.dataset.k==='pf.tier') S.pf.round = 1;
+    render();
+  } else if (el.dataset.line) {
+    var b = el.dataset.line.split('.'), L = S.tc[b[0]][+b[1]];
+    L[b[2]] = el.value;
+    if (b[2]==='t') { L.r=''; L.p=''; }
+    if (b[2]==='r') { L.p=''; }
+    // auto-fill the round/pick when there is only one choice
+    var gm = b[0]==='A'?S.tc.a:S.tc.b, tp = gm?tradable(gm):[];
+    if (L.t && L.r==='') { var rs=[]; tp.forEach(function(p){ if (p.t===L.t && rs.indexOf(p.r)<0) rs.push(p.r); }); if (rs.length===1) L.r=String(rs[0]); }
+    if (L.t && L.r!=='' && L.p==='') { var ps=tp.filter(function(p){return p.t===L.t&&String(p.r)===String(L.r);}); if (ps.length===1) L.p=String(ps[0].p); }
+    render();
+  }
+});
+var qTimer;
+document.addEventListener('input', function(e){
+  var el = e.target; lastActivity = Date.now();
+  if (el.dataset.k==='tp.q') {
+    S.tp.q = el.value; clearTimeout(qTimer);
+    qTimer = setTimeout(function(){ var pos = el.selectionStart; render(); var n=document.querySelector('[data-k="tp.q"]'); if (n){ n.focus(); try{n.setSelectionRange(pos,pos);}catch(x){} } }, 200);
+  }
+});
+document.addEventListener('click', function(e){
+  lastActivity = Date.now();
+  var el = e.target.closest('button,th[data-sort]');
+  if (!el) return;
+  if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); return; }
+  if (el.id==='refreshBtn') { load(true); return; }
+  if (el.id==='statusPill') { if (D) { showChecks=!showChecks; renderChecks(); } return; }
+  if (el.dataset.sort) { var k=el.dataset.sort; if (S.tp.sort===k) S.tp.dir=-S.tp.dir; else { S.tp.sort=k; S.tp.dir = (k==='gm'||k==='fr')?1:-1; } render(); return; }
+  var act = el.dataset.act, side = el.dataset.side;
+  if (act==='add') { S.tc[side].push(blankLine()); render(); }
+  else if (act==='del') { S.tc[side].splice(+el.dataset.i,1); if (!S.tc[side].length) S.tc[side].push(blankLine()); render(); }
+  else if (act==='clear') { S.tc[side]=[blankLine()]; render(); }
+  else if (act==='reset') { S.tc.A=[blankLine()]; S.tc.B=[blankLine()]; render(); }
+  else if (act==='swap') { var t=S.tc.a; S.tc.a=S.tc.b; S.tc.b=t; t=S.tc.A; S.tc.A=S.tc.B; S.tc.B=t; render(); }
+  else if (act==='copy') {
+    var ta=$('tradeTxt'), note=$('copyNote');
+    var done=function(){ note.textContent='Copied.'; }, manual=function(){ ta.focus(); ta.select(); note.textContent='Press Ctrl/Cmd+C to copy.'; };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(done, function(){ ta.select(); try { document.execCommand('copy') ? done() : manual(); } catch(x){ manual(); } });
+      else { ta.select(); document.execCommand('copy') ? done() : manual(); }
+    } catch(x){ manual(); }
+  }
+});
+
+// auto refresh while the page is visible and someone is using it
+setInterval(function(){
+  if (document.hidden || loading) return;
+  if (Date.now()-lastActivity > IDLE_MS) return;
+  if (Date.now()-lastLoad >= AUTO_MS) load(false);
+}, 15000);
+document.addEventListener('visibilitychange', function(){
+  if (!document.hidden) { lastActivity = Date.now(); if (Date.now()-lastLoad >= AUTO_MS) load(false); }
+});
+
+renderTabs();
+load(false);
+})();
+</script>
+</body>
+</html>
