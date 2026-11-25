@@ -74,7 +74,7 @@ td.badc{background:var(--badBg);color:var(--bad);font-weight:600}
 textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px}
 .pos{color:var(--ok);font-weight:600}.neg{color:var(--bad);font-weight:600}
 /* PicksByTier grid */
-#pbt table{width:auto}
+#pbt table{width:auto;border-collapse:separate;border-spacing:0}
 #pbt td,#pbt th{border-right:1px solid var(--line);vertical-align:top}
 #pbt td.cell{white-space:pre-line;text-align:center;min-width:44px;font-variant-numeric:tabular-nums}
 #pbt td.allk{background:var(--keeper)}
@@ -86,7 +86,10 @@ textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;backgrou
 #pbt .stick2{position:sticky;left:var(--c1w,84px);z-index:1}
 #pbt th.stick1,#pbt th.stick2{z-index:3}
 #pbt td.tier{color:#111;font-weight:600}
-#pbt tr.first td{border-top:2px solid var(--ink)}
+#pbt td.tier{border-color:transparent;border-bottom-color:rgba(0,0,0,.15);border-right-color:rgba(0,0,0,.15)}
+#pbt tr.first td{border-top:1px solid var(--line)}
+#pbt tr.first td.tier{border-top-color:transparent}
+#pbt td.stick2{border-right:1px solid var(--line)}
 /* TotalPicks */
 #tp th{cursor:pointer;user-select:none}
 #tp th .arr{font-size:10px;margin-left:3px}
@@ -100,7 +103,7 @@ h4{margin:0 0 6px;font-size:14px}
 </head>
 <body>
 <header>
-  <h1>RSC Draft Board<span id="season"></span></h1>
+  <h1>RSC Draft Board Analyzer<span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>
@@ -249,8 +252,8 @@ function renderHeader(){
   else if (D.issues.length) { pill.className='pill warn'; pill.textContent=D.issues.length+' data issue'+(D.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
-  $('season').textContent = D.season ? ' · '+D.season : '';
-  document.title = 'RSC Draft Board' + (D.season ? ' · '+D.season : '');
+  $('season').textContent = D.season ? ' - '+D.season : '';
+  document.title = 'RSC Draft Board Analyzer' + (D.season ? ' - '+D.season : '');
   renderChecks();
 }
 function renderChecks(){
@@ -478,7 +481,7 @@ function renderTP(){
     tiers.map(function(t){ return th(t,esc(t),true); }).join('')+th('total','Total',true)+'</tr></thead><tbody>';
   rows.forEach(function(r){
     h += '<tr><td class="n">'+(r.rank||'')+'</td><td>'+(r.tier?chip(r.tier)+esc(r.tier):'')+'</td><td><b>'+esc(r.gm)+'</b></td><td>'+esc(r.fr)+'</td>';
-    tiers.forEach(function(t){ var v=r.c[t]; h += '<td class="n" style="background:rgba(var(--grad),'+(v/max[t]*0.5).toFixed(3)+')">'+v+'</td>'; });
+    tiers.forEach(function(t){ var v=r.c[t]; h += '<td class="n" style="'+(v>=8?'background:#ee82ee;color:#111;border-bottom-color:rgba(0,0,0,.1)':(v>=1&&v<=4)?'background:#fff2cc;color:#111;border-bottom-color:rgba(0,0,0,.1)':v>=5?'background:'+({5:'#d9ead3',6:'#b6d7a8',7:'#93c47d'}[v])+';color:#111;border-bottom-color:rgba(0,0,0,.1)':'')+'">'+v+'</td>'; });
     h += '<td class="n" style="font-weight:700;background:rgba(var(--gradT),'+(r.total/maxT*0.5).toFixed(3)+')">'+r.total+'</td></tr>';
   });
   return h+'</tbody></table></div>';
