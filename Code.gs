@@ -2,7 +2,8 @@
  * RSC Draft Board – public web app
  * Reads the Draft Board Analyzer sheet (hidden data tabs) and serves it to a
  * browser page. All views and Trade Check run in the visitor's browser, so no
- * visitor affects anyone else.
+ * visitor affects anyone else. The one exception is the Trade Block: GMs post
+ * wants and offers, which are saved to the Trade Block tab (see savePost_).
  *
  * Deploy: Deploy > New deployment > Web app
  *         Execute as: Me    Who has access: Anyone
@@ -17,6 +18,9 @@ const SHEET_ID = 'YOUR_SHEET_ID';
 const TAB_PICKS = 'Picks Data';     // A:H  Tier, Round, Pick #, Pick in round, Origin, Owner, Franchise, Keeper
 const TAB_TIERS = 'Tier Settings';  // A:E  Tier, Teams, Rounds, # of Picks, Rank
 const TAB_GMS   = 'Totals Calc';    // A #, B GM's Tier, C GM ... O Franchise
+const TAB_IMPORT = 'Import';        // B3 (optional) overrides the season label shown in the page header
+const TAB_BLOCK  = 'Trade Block';   // postings: GM, Want/Offer, Tier, Round (also editable in the sheet)
+const BLOCK_RANGE = 'A4:D303';      // posting rows on the Trade Block tab
 
 // Tier colors (match the Contracts "Tiers" tab). Unknown tiers show gray.
 const TIER_COLORS = {
@@ -46,9 +50,81 @@ function doGet(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('RSC Draft Board Analyzer')
+    .setTitle('RSC Draft Board')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// Trade Block saves from the GitHub page arrive here (POST, JSON body).
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse(e.postData.contents); } catch (x) {}
+  return ContentService.createTextOutput(savePost_(body))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Same save, called by the page when it runs inside Apps Script.
+function savePost(json) {
+  let body = {};
+  try { body = JSON.parse(json); } catch (x) {}
+  return savePost_(body);
+}
+
+/**
+ * Adds or removes ONE posting row, so two people editing the same GM's list
+ * never overwrite each other. Body: {action:'add'|'del', gm, type:'Want'|'Offer', tier, round}.
+ * Returns fresh data (same JSON as getData) or {postError: '...'}.
+ */
+function savePost_(b) {
+  const fail = function (msg) { return JSON.stringify({ postError: msg }); };
+  const action = b.action;
+  const gm = String(b.gm || '').trim();
+  const type = String(b.type || '');
+  const tier = String(b.tier || '').trim();
+  const round = Number(b.round);
+  if (action !== 'add' && action !== 'del') return fail('Unknown action.');
+  if (type !== 'Want' && type !== 'Offer') return fail('Type must be Want or Offer.');
+  if (!gm || !tier || !round) return fail('GM, tier and round are required.');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
+  try {
+    const ss = SpreadsheetApp.openById(SHEET_ID);
+    const bSh = ss.getSheetByName(TAB_BLOCK);
+    if (!bSh) return fail('Trade Block tab not found.');
+    const rng = bSh.getRange(BLOCK_RANGE);
+    const rows = rng.getDisplayValues();
+    const same = function (r) {
+      return r[0].trim() === gm && r[1].trim() === type && r[2].trim() === tier && Number(r[3]) === round;
+    };
+
+    if (action === 'del') {
+      rows.forEach(function (r, i) {
+        if (same(r)) bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, 4).clearContent();
+      });
+    } else {
+      const pSh = ss.getSheetByName(TAB_PICKS);
+      const p = pSh.getRange(2, 1, Math.max(pSh.getLastRow(), 2) - 1, 8).getDisplayValues();
+      if (!p.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
+      const t = ss.getSheetByName(TAB_TIERS).getRange('A2:C21').getDisplayValues()
+        .filter(function (r) { return r[0].trim() === tier; })[0];
+      if (!t) return fail('Unknown tier: ' + tier);
+      if (!(round >= 1 && round <= Number(t[2]))) return fail(tier + ' has no round ' + round + '.');
+      if (type === 'Offer' && !p.some(function (r) {
+        return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim();
+      })) return fail(gm + ' does not own a tradable ' + tier + ' R' + round + ' pick.');
+      if (!rows.some(same)) {
+        const free = rows.findIndex(function (r) { return !(r[0] + r[1] + r[2] + r[3]).trim(); });
+        if (free < 0) return fail('Trade Block is full (300 rows).');
+        bSh.getRange(rng.getRow() + free, rng.getColumn(), 1, 4).setValues([[gm, type, tier, round]]);
+      }
+    }
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr'); // next read rebuilds with the change
+  } finally {
+    lock.releaseLock();
+  }
+  return getData(false);
 }
 
 /**
@@ -150,14 +226,39 @@ function build_() {
     gms.push([gm, num_(r[0]), r[1].trim(), r[14].trim()]);
   });
 
+  // Season label: Import!B3 if filled (manual override), otherwise the "S##" found
+  // in the draft layout file's name (the file linked in Import!B1).
+  let season = '';
+  try {
+    const iSh = ss.getSheetByName(TAB_IMPORT);
+    if (iSh) season = String(iSh.getRange('B3').getDisplayValue()).trim();
+    if (!season && iSh) {
+      const link = String(iSh.getRange('B1').getDisplayValue()).trim();
+      const m = SpreadsheetApp.openByUrl(link).getName().match(/\bS\d+\b/i);
+      if (m) season = m[0].toUpperCase();
+    }
+  } catch (e) { /* season is optional; never break the data read */ }
+
+  // Trade Block postings: [GM, 'Want'|'Offer', tier, round]
+  const posts = [];
+  try {
+    const bSh = ss.getSheetByName(TAB_BLOCK);
+    if (bSh) bSh.getRange(BLOCK_RANGE).getDisplayValues().forEach(function (r) {
+      const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
+      if (g && (ty === 'Want' || ty === 'Offer') && t && rd !== '') posts.push([g, ty, t, rd]);
+    });
+  } catch (e) { /* optional; never break the data read */ }
+
   return {
     v: 1,
     builtAt: Date.now(),
+    season: season,
     tiers: tiers,
     gms: gms,
     picks: picks,
     colors: TIER_COLORS,
-    errorCells: errorCells
+    errorCells: errorCells,
+    posts: posts
   };
 }
 
