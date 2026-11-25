@@ -97,7 +97,7 @@ textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;backgrou
 #tp td.n{font-variant-numeric:tabular-nums}
 .loading{padding:40px;text-align:center;color:var(--muted)}
 .hidden{display:none}
-.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+.grid2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
 @media (max-width:1100px){.grid2{grid-template-columns:1fr}}
 h4{margin:0 0 6px;font-size:14px}
 /* Trade Block */
@@ -657,6 +657,8 @@ function renderTC(){
 function renderGP(){
   var gm = S.gp.gm, inf = D.info[gm]||{};
   var h = '<div class="controls"><label>GM<select data-k="gp.gm">'+opts(D.gms,gm)+'</select></label>'+
+    '<label>Picks owned: tier<select data-k="gp.tier">'+opts([['All','All tiers']].concat(D.tierNames),S.gp.tier)+'</select></label>'+
+    '<label class="inline"><input type="checkbox" data-k="gp.keepers"'+(S.gp.keepers?' checked':'')+'> Show keepers</label>'+
     '<span class="note">Franchise: <b>'+esc(inf.fr||'—')+'</b> · GM’s Tier: '+(inf.tier?chip(inf.tier)+esc(inf.tier):'—')+'</span></div>';
   var rows='', T={o:0,w:0,k:0,tr:0};
   D.tierNames.forEach(function(t){
@@ -673,8 +675,6 @@ function renderGP(){
   h += '<div class="grid2">'+
     '<div><h4>By tier</h4><div class="scroll"><table><thead><tr><th>Tier</th><th class="n">Original</th><th class="n">Owned</th><th class="n">Net</th><th class="n">Keepers</th><th class="n">Tradable</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
     '<div><h4>Picks owned ('+owned.length+')</h4>'+
-    '<div class="controls"><label>Tier<select data-k="gp.tier">'+opts([['All','All tiers']].concat(D.tierNames),S.gp.tier)+'</select></label>'+
-    '<label class="inline"><input type="checkbox" data-k="gp.keepers"'+(S.gp.keepers?' checked':'')+'> Show keepers</label></div>'+
     '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th class="n">In rd</th><th>Original owner</th><th>Status</th></tr></thead><tbody>'+
       owned.map(function(p){ var st = p.k?'Keeper (locked)':p.o===gm?'Own':'Acquired'; return '<tr class="'+(p.k?'keeper':st==='Acquired'?'traded':'')+'"><td>'+chip(p.t)+esc(p.t)+'</td><td class="n">'+esc(p.r)+'</td><td class="n">'+esc(p.p)+'</td><td class="n">'+esc(p.pr)+'</td><td>'+esc(p.o)+'</td><td>'+esc(st)+(p.k?' · '+esc(p.k):'')+'</td></tr>'; }).join('')+
     '</tbody></table></div></div>'+
