@@ -59,13 +59,40 @@ TRADE BLOCK (new, first tab in the sheet and the web app)
 - Trade Check tab kept unchanged.
 
 =====================================================================
+Nov 25, 2026 (afternoon)
+=====================================================================
+
+TRADE BLOCK (web app)
+- Four types, matching the Discord server: LTF (trade for), LTA (trade away),
+  LTU (trade up), LTD (trade down). LTU / LTD take an optional To round and To pick.
+- Optional specific pick on every entry; numbers in brackets are the overall pick.
+- Format: "1st Round Master (7)". LTU / LTD shown as "from -> to".
+- Simpler wording and a 3-step "How it works" line.
+- Matches: "Both want what the other has" / "Has what you want" /
+  "Wants what you're offering"; GMs who only own (not list) what you want are
+  behind a checkbox.
+- Admin: Clear one GM's list or everyone's. Needs the ADMIN_PIN script property;
+  5 wrong PINs locks Clear for 10 minutes.
+
+TRADE CHECK (web app)
+- Discord summary now "GM receives:" lists in the new format.
+- "+ Add future pick" lines: written as "GM's S## Tier #th Round" (next season).
+- Warnings (do not block): a side receives nothing; a better pick traded for a
+  lower pick in the same tier with nothing else coming back.
+
+TABS
+- Order: Trade Block, Trade Check, Pick Finder, GM Picks, Picks by Tier, Total Picks.
+
+SHEET
+- Trade Block tab is now a plain storage table:
+  GM, Type, Tier, Round, Pick #, To round, To pick. (Prototype matching removed.)
+
+CODE.GS
+- Saves the 4 types and the extra fields; Clear action with PIN check.
+
+=====================================================================
 PENDING / LATER
 =====================================================================
-- Trade Check Discord summary format:
-    GM-1 receives:
-    1st Round Veteran (12)
-  plus future picks as "GM's S## Tier # Round" (current season + 1).
 - Apps Script copy of Index.html not updated (the /exec page lacks the newest changes).
 - S28-update-steps.txt predates the Import B5/B6 tab-name cells, season auto-detect
-  and Trade Block reset; needs a refresh.
-- Trade Block sample rows (sheet rows 4-15) to delete after testing.
+  and Trade Block reset (use Admin > Clear everyone's lists); needs a refresh.

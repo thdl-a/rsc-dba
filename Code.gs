@@ -3,7 +3,7 @@
  * Reads the Draft Board Analyzer sheet (hidden data tabs) and serves it to a
  * browser page. All views and Trade Check run in the visitor's browser, so no
  * visitor affects anyone else. The one exception is the Trade Block: GMs post
- * wants and offers, which are saved to the Trade Block tab (see savePost_).
+ * LTF / LTA / LTU / LTD entries, saved to the Trade Block tab (see savePost_).
  *
  * Deploy: Deploy > New deployment > Web app
  *         Execute as: Me    Who has access: Anyone
@@ -19,8 +19,11 @@ const TAB_PICKS = 'Picks Data';     // A:H  Tier, Round, Pick #, Pick in round, 
 const TAB_TIERS = 'Tier Settings';  // A:E  Tier, Teams, Rounds, # of Picks, Rank
 const TAB_GMS   = 'Totals Calc';    // A #, B GM's Tier, C GM ... O Franchise
 const TAB_IMPORT = 'Import';        // B3 (optional) overrides the season label shown in the page header
-const TAB_BLOCK  = 'Trade Block';   // postings: GM, Want/Offer, Tier, Round (also editable in the sheet)
-const BLOCK_RANGE = 'A4:D303';      // posting rows on the Trade Block tab
+const TAB_BLOCK  = 'Trade Block';   // postings: GM, Type, Tier, Round, Pick #, To round, To pick
+const BLOCK_RANGE = 'A4:G303';      // posting rows on the Trade Block tab
+const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
+// Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
+const PIN_MAX_TRIES = 5, PIN_LOCK_SECONDS = 600;
 
 // Tier colors (match the Contracts "Tiers" tab). Unknown tiers show gray.
 const TIER_COLORS = {
@@ -71,20 +74,42 @@ function savePost(json) {
 }
 
 /**
- * Adds or removes ONE posting row, so two people editing the same GM's list
- * never overwrite each other. Body: {action:'add'|'del', gm, type:'Want'|'Offer', tier, round}.
+ * Trade Block save. Body:
+ *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick}
+ *     adds or removes ONE row, so a GM and their helpers never overwrite each other.
+ *     pick / toPick = overall pick # ('' = any); toRound '' = same round (LTU / LTD only).
+ *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property.
  * Returns fresh data (same JSON as getData) or {postError: '...'}.
  */
 function savePost_(b) {
   const fail = function (msg) { return JSON.stringify({ postError: msg }); };
+  const opt = function (v) { return (v === '' || v == null) ? '' : Number(v); };
   const action = b.action;
   const gm = String(b.gm || '').trim();
+  if (action !== 'add' && action !== 'del' && action !== 'clear') return fail('Unknown action.');
+
+  if (action === 'clear') {
+    const cache = CacheService.getScriptCache();
+    const tries = Number(cache.get('pin_fail') || 0);
+    if (tries >= PIN_MAX_TRIES) return fail('Too many wrong PINs. Try again in 10 minutes.');
+    const pin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
+    if (!pin) return fail('Admin PIN is not set up (Script Properties > ADMIN_PIN).');
+    if (String(b.pin || '') !== String(pin)) {
+      cache.put('pin_fail', String(tries + 1), PIN_LOCK_SECONDS);
+      return fail('Wrong PIN.');
+    }
+    cache.remove('pin_fail');
+  }
+
   const type = String(b.type || '');
   const tier = String(b.tier || '').trim();
   const round = Number(b.round);
-  if (action !== 'add' && action !== 'del') return fail('Unknown action.');
-  if (type !== 'Want' && type !== 'Offer') return fail('Type must be Want or Offer.');
-  if (!gm || !tier || !round) return fail('GM, tier and round are required.');
+  const pick = opt(b.pick), toRound = opt(b.toRound), toPick = opt(b.toPick);
+  if (action !== 'clear') {
+    if (BLOCK_TYPES.indexOf(type) < 0) return fail('Unknown type.');
+    if (!gm || !tier || !round) return fail('GM, tier and round are required.');
+    if ([pick, toRound, toPick].some(function (v) { return v !== '' && !(v >= 1); })) return fail('Invalid number.');
+  }
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
@@ -94,29 +119,36 @@ function savePost_(b) {
     if (!bSh) return fail('Trade Block tab not found.');
     const rng = bSh.getRange(BLOCK_RANGE);
     const rows = rng.getDisplayValues();
-    const same = function (r) {
-      return r[0].trim() === gm && r[1].trim() === type && r[2].trim() === tier && Number(r[3]) === round;
-    };
+    const rowAt = function (i) { return bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, 7); };
 
-    if (action === 'del') {
-      rows.forEach(function (r, i) {
-        if (same(r)) bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, 4).clearContent();
-      });
+    if (action === 'clear') {
+      rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
     } else {
-      const pSh = ss.getSheetByName(TAB_PICKS);
-      const p = pSh.getRange(2, 1, Math.max(pSh.getLastRow(), 2) - 1, 8).getDisplayValues();
-      if (!p.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
-      const t = ss.getSheetByName(TAB_TIERS).getRange('A2:C21').getDisplayValues()
-        .filter(function (r) { return r[0].trim() === tier; })[0];
-      if (!t) return fail('Unknown tier: ' + tier);
-      if (!(round >= 1 && round <= Number(t[2]))) return fail(tier + ' has no round ' + round + '.');
-      if (type === 'Offer' && !p.some(function (r) {
-        return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim();
-      })) return fail(gm + ' does not own a tradable ' + tier + ' R' + round + ' pick.');
-      if (!rows.some(same)) {
-        const free = rows.findIndex(function (r) { return !(r[0] + r[1] + r[2] + r[3]).trim(); });
-        if (free < 0) return fail('Trade Block is full (300 rows).');
-        bSh.getRange(rng.getRow() + free, rng.getColumn(), 1, 4).setValues([[gm, type, tier, round]]);
+      const want = [gm, type, tier, round, pick, toRound, toPick].map(String);
+      const same = function (r) {
+        return r.every(function (c, j) { return j > 6 || String(c).trim() === want[j]; });
+      };
+      if (action === 'del') {
+        rows.forEach(function (r, i) { if (same(r.slice(0, 7))) rowAt(i).clearContent(); });
+      } else {
+        const pSh = ss.getSheetByName(TAB_PICKS);
+        const p = pSh.getRange(2, 1, Math.max(pSh.getLastRow(), 2) - 1, 8).getDisplayValues();
+        if (!p.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
+        const t = ss.getSheetByName(TAB_TIERS).getRange('A2:C21').getDisplayValues()
+          .filter(function (r) { return r[0].trim() === tier; })[0];
+        if (!t) return fail('Unknown tier: ' + tier);
+        const rounds = Number(t[2]);
+        if (!(round <= rounds) || (toRound !== '' && !(toRound <= rounds))) return fail(tier + ' has ' + rounds + ' rounds.');
+        // Types that give a pick (LTA, LTU, LTD): the GM must own a tradable pick there.
+        if (type !== 'LTF' && !p.some(function (r) {
+          return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim() &&
+            (pick === '' || Number(r[2]) === pick);
+        })) return fail(gm + ' does not own a tradable ' + tier + ' round ' + round + (pick === '' ? '' : ' (' + pick + ')') + ' pick.');
+        if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
+          const free = rows.findIndex(function (r) { return !r.join('').trim(); });
+          if (free < 0) return fail('Trade Block is full (300 rows).');
+          rowAt(free).setValues([[gm, type, tier, round, pick, toRound, toPick]]);
+        }
       }
     }
     SpreadsheetApp.flush();
@@ -125,49 +157,6 @@ function savePost_(b) {
     lock.releaseLock();
   }
   return getData(false);
-}
-
-/**
- * Called from the page. Returns the data as a JSON string.
- * force = true is the Refresh button: re-reads the sheet unless the cached copy
- * is younger than MIN_FORCE_AGE seconds.
- */
-function getData(force) {
-  const cache = CacheService.getScriptCache();
-  const now = Date.now();
-
-  const usable = function (json) {
-    if (!json) return false;
-    if (!force) return true;
-    try { return (now - JSON.parse(json).builtAt) / 1000 < MIN_FORCE_AGE; } catch (e) { return false; }
-  };
-
-  let json = readCache_(cache, CACHE_KEY);
-  if (usable(json)) return json;
-
-  const lock = LockService.getScriptLock();
-  const locked = lock.tryLock(15000);
-  try {
-    // Another visitor may have refreshed while we waited for the lock.
-    json = readCache_(cache, CACHE_KEY);
-    if (usable(json)) return json;
-
-    json = JSON.stringify(build_());
-    writeCache_(cache, CACHE_KEY, json, FRESH_SECONDS);
-    writeCache_(cache, CACHE_KEY + '_bak', json, BACKUP_SECONDS, 'b');
-    return json;
-  } catch (err) {
-    const bak = readCache_(cache, CACHE_KEY + '_bak');
-    if (bak) {
-      const data = JSON.parse(bak);
-      data.stale = true;
-      data.error = String(err && err.message || err);
-      return JSON.stringify(data);
-    }
-    throw err;
-  } finally {
-    if (locked) lock.releaseLock();
-  }
 }
 
 // ---- Read the sheet -------------------------------------------------------
@@ -239,13 +228,13 @@ function build_() {
     }
   } catch (e) { /* season is optional; never break the data read */ }
 
-  // Trade Block postings: [GM, 'Want'|'Offer', tier, round]
+  // Trade Block postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = [];
   try {
     const bSh = ss.getSheetByName(TAB_BLOCK);
     if (bSh) bSh.getRange(BLOCK_RANGE).getDisplayValues().forEach(function (r) {
       const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
-      if (g && (ty === 'Want' || ty === 'Offer') && t && rd !== '') posts.push([g, ty, t, rd]);
+      if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
     });
   } catch (e) { /* optional; never break the data read */ }
 

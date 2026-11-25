@@ -70,6 +70,7 @@ td.badc{background:var(--badBg);color:var(--bad);font-weight:600}
 .line .st.okc{background:var(--okBg);color:var(--ok)}
 .line .st.badc{background:var(--badBg);color:var(--bad)}
 .line button{padding:2px 0}
+.line.fut{grid-template-columns:1fr 1fr 70px 1.2fr 28px}
 .lhead{display:grid;grid-template-columns:1fr 70px 80px 1.2fr 28px;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
 textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px}
 .pos{color:var(--ok);font-weight:600}.neg{color:var(--bad);font-weight:600}
@@ -136,11 +137,11 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9y
 
 // ---------- state ----------
 var TABS = [
-  ['tb','Trade Block'],['pf','Pick Finder'],['tc','Trade Check'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
+  ['tb','Trade Block'],['tc','Trade Check'],['pf','Pick Finder'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
 ];
 var S = {
   tab:'tb',
-  tb:{me:'',add:{ty:'Want',t:'',r:''},weak:false,bt:'All',br:'All',bg:'All',owned:false},
+  tb:{me:'',add:{ty:'LTF',t:'',r:'',k:'',tr:'',tk:''},weak:false,bt:'All',br:'All',bg:'All',owned:false,clr:''},
   pf:{tier:'',round:1,keepers:false},
   tc:{a:'',b:'',A:[],B:[]},
   gp:{gm:'',tier:'All',keepers:true},
@@ -190,10 +191,11 @@ function index(raw){
   d.picks.forEach(function(p){ if (p.w) { owners[p.w]=true; if (!d.info[p.w]) d.info[p.w]={rank:'',tier:'',fr:''}; if (!d.info[p.w].fr && p.f) d.info[p.w].fr=p.f; } });
   d.gms = Object.keys(owners).sort(cmpName);
   var postSet = {};
-  d.posts = (raw.posts||[]).map(function(x){ return {g:String(x[0]), ty:x[1], t:String(x[2]), r:+x[3]}; })
-    .filter(function(x){ var k=x.g+'|'+x.ty+'|'+x.t+'|'+x.r; if (postSet[k] || !x.r) return false; postSet[k]=1; return true; });
+  var opt = function(v){ return (v===''||v==null) ? '' : +v; };
+  d.posts = (raw.posts||[]).map(function(x){ return {g:String(x[0]), ty:({Want:'LTF',Offer:'LTA'})[x[1]]||x[1], t:String(x[2]), r:+x[3], k:opt(x[4]), tr:opt(x[5]), tk:opt(x[6])}; })
+    .filter(function(x){ var k=[x.g,x.ty,x.t,x.r,x.k,x.tr,x.tk].join('|'); if (postSet[k] || !x.r) return false; postSet[k]=1; return true; });
   d.postSet = postSet;
-  d.own = {}; d.picks.forEach(function(p){ if (p.w && !p.k) { var k=p.w+'|'+p.t+'|'+p.r; (d.own[k]=d.own[k]||[]).push(p.pr); } });
+  d.own = {}; d.picks.forEach(function(p){ if (p.w && !p.k) { var k=p.w+'|'+p.t+'|'+p.r; (d.own[k]=d.own[k]||[]).push(+p.p); } });
   for (var ok in d.own) d.own[ok].sort(function(a,b){return a-b;});
   d.byKey = {}; d.picks.forEach(function(p){ d.byKey[p.t+'|'+p.p] = p; });
   d.maxRounds = d.tiers.reduce(function(m,t){return Math.max(m,t.rounds);},0);
@@ -258,6 +260,8 @@ function fixState(){
   if (S.pbt.hl && D.gms.indexOf(S.pbt.hl)<0) S.pbt.hl='';
   if (S.tp.tier!=='All' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
   if (S.tb.me && D.gms.indexOf(S.tb.me)<0) S.tb.me='';
+  if (['LTF','LTA','LTU','LTD'].indexOf(S.tb.add.ty)<0) S.tb.add = {ty:'LTF',t:'',r:'',k:'',tr:'',tk:''};
+  if (S.tb.clr && D.gms.indexOf(S.tb.clr)<0) S.tb.clr='';
   if (S.tb.bt!=='All' && tn.indexOf(S.tb.bt)<0) S.tb.bt='All';
   if (S.tb.bg!=='All' && D.gms.indexOf(S.tb.bg)<0) S.tb.bg='All';
   if (S.gp.gm && D.gms.indexOf(S.gp.gm)<0) S.gp.gm='';
@@ -304,139 +308,193 @@ function render(){
 }
 
 // ---------- Trade Block ----------
-var tbBusy = false, tbMsg = '';
-function lab(t,r){ return t+' R'+r; }
+var tbBusy = false, tbMsg = '', tbArm = false, tbPin = '', tbAdminOpen = false;
+var TYPES = [['LTF','Looking to trade for (LTF)'],['LTA','Looking to trade away (LTA)'],['LTU','Looking to trade up (LTU)'],['LTD','Looking to trade down (LTD)']];
+function ord(n){ n=+n; var s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
+function rt(t,r){ return ord(r)+' Round '+t; }                                   // 1st Round Master
+function fmt(t,r,picks){ return rt(t,r)+(picks&&picks.length?' ('+picks.join(', ')+')':''); } // 1st Round Master (7, 12)
 function tierRank(t){ return (D.tierBy[t]||{}).rank||0; }
-function byTR(a,b){ return tierRank(b.t)-tierRank(a.t) || a.r-b.r; }
+function inList(list, v){ return list.indexOf(v)>=0; }
+function uniq(list){ var o=[]; list.forEach(function(v){ if (!inList(o,v)) o.push(v); }); return o.sort(function(a,b){return a-b;}); }
+function byTR(a,b){ return tierRank(b.t)-tierRank(a.t) || a.r-b.r || (+a.k||0)-(+b.k||0); }
 function tag(text, cls, t){ return '<span class="tag'+(cls?' '+cls:'')+'">'+chip(t)+esc(text)+'</span>'; }
-function picksTxt(list){ return list.length ? ' (#'+list.join(',')+')' : ''; }
-function myPosts(gm, ty){ return D.posts.filter(function(x){ return x.g===gm && x.ty===ty; }).sort(byTR); }
-function validOffer(x){ return !!D.own[x.g+'|'+x.t+'|'+x.r]; }
+function postsOf(gm, types){ return D.posts.filter(function(x){ return x.g===gm && inList(types, x.ty); }).sort(byTR); }
+// tradable (non-keeper) picks gm owns in tier/round; k = overall pick # or '' for all
+function ownedSet(gm,t,r,k){ var b = D.own[gm+'|'+t+'|'+r] || []; return k==='' ? b : (inList(b,k) ? [k] : []); }
+function roundPicks(t,r){ return D.picks.filter(function(p){ return p.t===t && p.r===+r && !p.k; }); }
+// what a posting gives (picks the GM owns) and wants (pick objects), all within one tier
+function gives(x){ return x.ty==='LTF' ? [] : ownedSet(x.g,x.t,x.r,x.k); }
+function wants(x){
+  if (x.ty==='LTA') return [];
+  if (x.ty==='LTF') return roundPicks(x.t,x.r).filter(function(p){ return p.w!==x.g && (x.k==='' || p.p===x.k); });
+  var g = gives(x); if (!g.length) return [];
+  var tr = x.tr==='' ? x.r : x.tr, lo = Math.min.apply(null,g), hi = Math.max.apply(null,g);
+  return roundPicks(x.t,tr).filter(function(p){
+    if (p.w===x.g) return false;
+    if (x.tk!=='') return p.p===x.tk;
+    return x.ty==='LTU' ? p.p<hi : p.p>lo;
+  });
+}
+function validPost(x){ return x.ty==='LTF' || gives(x).length>0; }
+function postText(x){
+  if (x.ty==='LTF') return fmt(x.t,x.r,x.k===''?[]:[x.k]);
+  var from = fmt(x.t,x.r,gives(x));
+  if (x.ty==='LTA') return from;
+  var tr = x.tr==='' ? x.r : x.tr;
+  var to = x.tk!=='' ? fmt(x.t,tr,[x.tk]) : (x.tr==='' ? (x.ty==='LTU'?'higher in the ':'lower in the ')+ord(x.r)+' Round' : rt(x.t,tr));
+  return from+' → '+to;
+}
+// group a list of pick objects into tags by tier/round
+function groupPicks(list){
+  var by = {}; list.forEach(function(p){ var k=p.t+'|'+p.r; (by[k]=by[k]||{t:p.t,r:p.r,picks:[]}).picks.push(p.p); });
+  return Object.keys(by).map(function(k){ by[k].picks=uniq(by[k].picks); return by[k]; }).sort(byTR);
+}
+function listedPicks(gm){ var o={}; postsOf(gm,['LTA','LTU','LTD']).forEach(function(x){ gives(x).forEach(function(p){ o[x.t+'|'+p]=1; }); }); return o; }
+function pickObj(t,p){ return D.byKey[t+'|'+p]; }
+
 function tbMatches(me){
-  var wants = myPosts(me,'Want'), offers = myPosts(me,'Offer').filter(validOffer), out = [];
+  var mine = postsOf(me,['LTF','LTA','LTU','LTD']).filter(validPost);
+  var myWant = [], myGive = [];
+  mine.forEach(function(x){ myWant = myWant.concat(wants(x)); gives(x).forEach(function(p){ var o=pickObj(x.t,p); if (o) myGive.push(o); }); });
+  var out = [];
   D.gms.forEach(function(b){
     if (b===me) return;
-    var give = [], take = [];
-    wants.forEach(function(w){ var pk = D.own[b+'|'+w.t+'|'+w.r]; if (pk) give.push({t:w.t, r:w.r, picks:pk, star:!!D.postSet[b+'|Offer|'+w.t+'|'+w.r]}); });
-    offers.forEach(function(o){ if (D.postSet[b+'|Want|'+o.t+'|'+o.r]) take.push(o); });
-    if (!give.length && !take.length) return;
-    var star = give.some(function(g){return g.star;});
-    var m = give.length && take.length ? (star ? [1,'Two-way ★','two'] : [2,'Two-way','two'])
-          : give.length ? (star ? [3,'Has your want ★','one'] : [4,'Has your want','weak'])
-          : [3,'Wants your offer','one'];
-    out.push({gm:b, give:give, take:take, rank:m[0], label:m[1], cls:m[2]});
+    var listed = listedPicks(b);
+    var get = myWant.filter(function(p){ return p.w===b; });
+    var theirWant = []; postsOf(b,['LTF','LTU','LTD']).filter(validPost).forEach(function(x){ theirWant = theirWant.concat(wants(x)); });
+    var give = myGive.filter(function(p){ return theirWant.some(function(q){ return q.t===p.t && q.p===p.p; }); });
+    if (!get.length && !give.length) return;
+    var gl = get.filter(function(p){ return listed[p.t+'|'+p.p]; }), star = gl.length>0;
+    var m = get.length && give.length ? (star ? [1,'Both want what the other has','two'] : [2,'Both want what the other has (not listed)','two'])
+          : get.length ? (star ? [3,'Has what you want','one'] : [4,'Owns what you want (not listed)','weak'])
+          : [3,'Wants what you\'re offering','one'];
+    out.push({gm:b, get:groupPicks(get), getListed:listed, give:groupPicks(give), rank:m[0], label:m[1], cls:m[2]});
   });
-  return out.sort(function(a,b){ return a.rank-b.rank || b.give.length+b.take.length-a.give.length-a.take.length || cmpName(a.gm,b.gm); });
+  return out.sort(function(a,b){ return a.rank-b.rank || cmpName(a.gm,b.gm); });
 }
 function renderTB(){
   var me = S.tb.me, A = S.tb.add;
-  var h = '<div class="controls"><label>Viewing as<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
-    '<span class="note">★ = posted for sale · no ★ = owned, not listed. Keeper picks are left out.</span></div>';
+  var h = '<div class="banner ok" style="margin-bottom:10px"><b>How it works:</b> 1) Choose your name. 2) Add what you’re looking to trade for, away, up or down. 3) See who matches.</div>'+
+    '<div class="controls"><label>Your name<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
+    '<span class="note">Numbers in brackets are the overall pick. <i>Gray italic</i> = they own it but haven’t listed it. Keepers are left out.</span></div>';
   var matches = me ? tbMatches(me) : [], mBy = {};
   matches.forEach(function(m){ mBy[m.gm] = m; });
-  var myW = {}, myO = {};
-  if (me) { myPosts(me,'Want').forEach(function(x){ myW[x.t+'|'+x.r]=1; }); myPosts(me,'Offer').filter(validOffer).forEach(function(x){ myO[x.t+'|'+x.r]=1; }); }
 
   // my postings
-  var mine = '<h4>My postings</h4>';
-  if (!me) mine += '<div class="note">Choose your GM above to post wants and offers.</div>';
+  var mine = '<h4>Your list</h4>';
+  if (!me) mine += '<div class="note">Choose your name above to add to your list.</div>';
   else {
-    var list = function(ty){
-      var xs = myPosts(me,ty);
-      if (!xs.length) return '<div class="note">None yet</div>';
-      return xs.map(function(x){
-        var pk = D.own[x.g+'|'+x.t+'|'+x.r], bad = ty==='Offer' && !pk;
-        return '<div class="prow">'+tag(lab(x.t,x.r)+(ty==='Offer'?picksTxt(pk||[]):''), bad?'bad':'', x.t)+
-          (bad?'<span class="bad note"> no longer owned</span>':'')+
-          '<button class="x" data-act="tbdel" data-ty="'+ty+'" data-t="'+esc(x.t)+'" data-r="'+esc(x.r)+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button></div>';
-      }).join('');
-    };
-    var tierOpts, roundOpts = [];
-    if (A.ty==='Offer') {
-      tierOpts = D.tierNames.filter(function(t){ return D.picks.some(function(p){ return p.w===me && !p.k && p.t===t; }); });
-      if (A.t) D.picks.forEach(function(p){ if (p.w===me && !p.k && p.t===A.t && roundOpts.indexOf(p.r)<0) roundOpts.push(p.r); });
+    var giveType = A.ty!=='LTF', moveType = A.ty==='LTU'||A.ty==='LTD';
+    var tierOpts = giveType ? D.tierNames.filter(function(t){ return D.picks.some(function(p){ return p.w===me && !p.k && p.t===t; }); }) : D.tierNames.slice();
+    var roundOpts = [], pickOpts = [], toRounds = [], toPicks = [];
+    if (A.t) {
+      if (giveType) D.picks.forEach(function(p){ if (p.w===me && !p.k && p.t===A.t && !inList(roundOpts,p.r)) roundOpts.push(p.r); });
+      else if (D.tierBy[A.t]) for (var i=1;i<=D.tierBy[A.t].rounds;i++) roundOpts.push(i);
       roundOpts.sort(function(a,b){return a-b;});
-    } else {
-      tierOpts = D.tierNames.slice();
-      if (A.t && D.tierBy[A.t]) for (var i=1;i<=D.tierBy[A.t].rounds;i++) roundOpts.push(i);
+      if (D.tierBy[A.t]) for (var j=1;j<=D.tierBy[A.t].rounds;j++) toRounds.push([j,ord(j)]);
     }
-    var dup = A.t && A.r && D.postSet[me+'|'+A.ty+'|'+A.t+'|'+A.r];
+    if (A.t && A.r) pickOpts = (giveType ? (D.own[me+'|'+A.t+'|'+A.r]||[]) : roundPicks(A.t,A.r).map(function(p){return p.p;})).map(function(p){ return [p,String(p)]; });
+    if (A.t && A.r) toPicks = roundPicks(A.t, A.tr===''?A.r:A.tr).filter(function(p){ return p.w!==me; }).map(function(p){ return [p.p, p.p+' ('+p.w+')']; });
+    var key = me+'|'+A.ty+'|'+A.t+'|'+A.r+'|'+A.k+'|'+(moveType?A.tr:'')+'|'+(moveType?A.tk:'');
+    var dup = A.t && A.r && D.postSet[key];
     var can = A.t && A.r && !dup && !tbBusy;
     mine += '<div class="controls">'+
-      '<label>Type<select data-k="tb.add.ty">'+opts([['Want','Want'],['Offer','Offer (for sale)']],A.ty)+'</select></label>'+
+      '<label>Type<select data-k="tb.add.ty">'+opts(TYPES,A.ty)+'</select></label>'+
       '<label>Tier<select data-k="tb.add.t">'+opts([['','Tier']].concat(tierOpts),A.t)+'</select></label>'+
-      '<label>Round<select data-k="tb.add.r" data-num="1">'+opts([['','Rd']].concat(roundOpts),A.r)+'</select></label>'+
+      '<label>Round<select data-k="tb.add.r" data-num="1">'+opts([['','Round']].concat(roundOpts.map(function(r){return [r,ord(r)];})),A.r)+'</select></label>'+
+      '<label>Specific pick (optional)<select data-k="tb.add.k" data-num="1">'+opts([['','Any pick']].concat(pickOpts),A.k)+'</select></label>'+
+      (moveType ? '<label>To round<select data-k="tb.add.tr" data-num="1">'+opts([['','Same round']].concat(toRounds),A.tr)+'</select></label>'+
+        '<label>To pick (optional)<select data-k="tb.add.tk" data-num="1">'+opts([['','Any']].concat(toPicks),A.tk)+'</select></label>' : '')+
       '<button class="primary" data-act="tbadd"'+(can?'':' disabled')+'>Add</button></div>'+
-      (dup?'<div class="note">Already posted.</div>':'')+
-      (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'')+
-      '<div class="cols2"><div><b>Wants</b>'+list('Want')+'</div><div><b>For sale</b>'+list('Offer')+'</div></div>';
+      (dup?'<div class="note">Already on your list.</div>':'')+
+      (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'');
+    TYPES.forEach(function(ty){
+      var xs = postsOf(me,[ty[0]]);
+      if (!xs.length) return;
+      mine += '<div style="margin-top:8px"><b>'+esc(ty[1])+'</b>'+xs.map(function(x){
+        var bad = !validPost(x);
+        return '<div class="prow">'+tag(postText(x), bad?'bad':'', x.t)+(bad?'<span class="bad note"> no longer owned</span>':'')+
+          '<button class="x" data-act="tbdel" data-ty="'+x.ty+'" data-t="'+esc(x.t)+'" data-r="'+x.r+'" data-pk="'+x.k+'" data-tr="'+x.tr+'" data-tk="'+x.tk+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button></div>';
+      }).join('')+'</div>';
+    });
+    if (!postsOf(me,['LTF','LTA','LTU','LTD']).length) mine += '<div class="note">Nothing on your list yet.</div>';
   }
 
   // matches
-  var mt = '<h4>Matches'+(me?' for '+esc(me):'')+'</h4>';
-  if (!me) mt += '<div class="note">Choose your GM to see matches.</div>';
-  else if (!myPosts(me,'Want').length && !myPosts(me,'Offer').length) mt += '<div class="note">Post a want or an offer to see matches.</div>';
+  var mt = '<h4>Who matches'+(me?' with '+esc(me):'')+'</h4>';
+  if (!me) mt += '<div class="note">Choose your name to see matches.</div>';
+  else if (!postsOf(me,['LTF','LTA','LTU','LTD']).length) mt += '<div class="note">Add something to your list to see matches.</div>';
   else {
     var weak = matches.filter(function(m){return m.rank===4;}).length;
     var shown = matches.filter(function(m){ return m.rank<4 || S.tb.weak; });
-    mt += '<div class="controls"><label class="inline"><input type="checkbox" data-k="tb.weak"'+(S.tb.weak?' checked':'')+'> Show GMs who only own your wants, not listed ('+weak+')</label></div>';
-    mt += shown.length ? '<div class="scroll" style="max-height:60vh"><table><thead><tr><th>GM</th><th>Match</th><th>They give you</th><th>You give them</th></tr></thead><tbody>'+
+    mt += '<div class="controls"><label class="inline"><input type="checkbox" data-k="tb.weak"'+(S.tb.weak?' checked':'')+'> Also show GMs who own what you want but haven’t listed it ('+weak+')</label></div>';
+    mt += shown.length ? '<div class="scroll" style="max-height:60vh"><table><thead><tr><th>GM</th><th>Match</th><th>They have</th><th>They want from you</th></tr></thead><tbody>'+
       shown.map(function(m){
         return '<tr class="m-'+m.cls+'"><td>'+esc(m.gm)+'</td><td>'+esc(m.label)+'</td><td class="tags">'+
-          (m.give.map(function(g){ return tag(lab(g.t,g.r)+picksTxt(g.picks)+(g.star?' ★':''), g.star?'':'own', g.t); }).join('')||'<span class="note">—</span>')+'</td><td class="tags">'+
-          (m.take.map(function(o){ return tag(lab(o.t,o.r), '', o.t); }).join('')||'<span class="note">—</span>')+'</td></tr>';
+          (m.get.map(function(g){ var listed = g.picks.some(function(p){ return m.getListed[g.t+'|'+p]; }); return tag(fmt(g.t,g.r,g.picks), listed?'':'own', g.t); }).join('')||'<span class="note">—</span>')+'</td><td class="tags">'+
+          (m.give.map(function(o){ return tag(fmt(o.t,o.r,o.picks), '', o.t); }).join('')||'<span class="note">—</span>')+'</td></tr>';
       }).join('')+'</tbody></table></div>' : '<div class="note">No matches yet.</div>';
   }
 
   // board
   var B = S.tb;
-  var rl = []; for (var j=1;j<=D.maxRounds;j++) rl.push(j);
+  var rl = []; for (var q=1;q<=D.maxRounds;q++) rl.push([q,ord(q)]);
   var fit = function(t,r){ return (B.bt==='All'||t===B.bt) && (B.br==='All'||+r===+B.br); };
   var posters = {}; D.posts.forEach(function(x){ posters[x.g]=1; });
   var gmsB = (B.owned ? D.gms : D.gms.filter(function(g){return posters[g];})).filter(function(g){ return B.bg==='All'||g===B.bg; });
+  var myWantKeys = {}, myGiveKeys = {};
+  if (me) postsOf(me,['LTF','LTA','LTU','LTD']).filter(validPost).forEach(function(x){
+    wants(x).forEach(function(p){ myWantKeys[p.t+'|'+p.p]=1; }); gives(x).forEach(function(p){ myGiveKeys[x.t+'|'+p]=1; }); });
+  var hitGive = function(t,picks){ return picks.some(function(p){ return myWantKeys[t+'|'+p]; }); };
+  var hitWant = function(x){ return wants(x).some(function(p){ return myGiveKeys[p.t+'|'+p.p]; }); };
   var rows = [];
   gmsB.forEach(function(g){
-    var sale = myPosts(g,'Offer').filter(function(x){ return validOffer(x) && fit(x.t,x.r); });
-    var wn = myPosts(g,'Want').filter(function(x){ return fit(x.t,x.r); });
+    var ps = postsOf(g,['LTF','LTA','LTU','LTD']).filter(function(x){ return validPost(x) && fit(x.t,x.r); });
     var extra = [];
-    if (B.owned) Object.keys(D.own).forEach(function(k){
-      var a = k.split('|'); if (a[0]!==g) return;
-      var x = {t:a[1], r:+a[2]}; if (!fit(x.t,x.r) || D.postSet[g+'|Offer|'+x.t+'|'+x.r]) return; extra.push(x);
-    });
-    extra.sort(byTR);
-    if (!sale.length && !wn.length && !extra.length) return;
-    var m = mBy[g];
-    rows.push({g:g, sale:sale, wn:wn, extra:extra, m:m, rank: g===me?0:(m?m.rank:9)});
+    if (B.owned) { var listed = listedPicks(g); Object.keys(D.own).forEach(function(key){
+      var a = key.split('|'); if (a[0]!==g) return; var t=a[1], r=+a[2]; if (!fit(t,r)) return;
+      var left = D.own[key].filter(function(p){ return !listed[t+'|'+p]; }); if (left.length) extra.push({t:t, r:r, picks:left});
+    }); extra.sort(byTR); }
+    if (!ps.length && !extra.length) return;
+    rows.push({g:g, ps:ps, extra:extra, m:mBy[g], rank: g===me?0:(mBy[g]?mBy[g].rank:9)});
   });
   rows.sort(function(a,b){ return a.rank-b.rank || cmpName(a.g,b.g); });
-  var bd = '<h4>Board</h4><div class="controls">'+
+  var bd = '<h4>Everyone’s lists</h4><div class="controls">'+
     '<label>Tier<select data-k="tb.bt">'+opts([['All','All tiers']].concat(D.tierNames),B.bt)+'</select></label>'+
     '<label>Round<select data-k="tb.br">'+opts([['All','All']].concat(rl),B.br)+'</select></label>'+
     '<label>GM<select data-k="tb.bg">'+opts([['All','All GMs']].concat(D.gms),B.bg)+'</select></label>'+
-    '<label class="inline"><input type="checkbox" data-k="tb.owned"'+(B.owned?' checked':'')+'> Include owned picks (not listed)</label>'+
-    (me?'<span class="note"><span class="tag hit">highlighted</span> = matches your wants or offers</span>':'')+'</div>';
-  bd += rows.length ? '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>GM</th><th>For sale</th><th>Wants</th>'+(me?'<th>Match</th>':'')+'</tr></thead><tbody>'+
+    '<label class="inline"><input type="checkbox" data-k="tb.owned"'+(B.owned?' checked':'')+'> Also show picks that aren’t listed</label>'+
+    (me?'<span class="note"><span class="tag hit">highlighted</span> = matches your list</span>':'')+'</div>';
+  bd += rows.length ? '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>GM</th><th>Trade away (LTA)</th><th>Trade for (LTF)</th><th>Trade up / down (LTU / LTD)</th>'+(me?'<th>Match</th>':'')+'</tr></thead><tbody>'+
     rows.map(function(r){
-      var cls = r.g===me ? 'm-me' : r.m ? 'm-'+r.m.cls : '';
-      var sale = r.sale.map(function(x){ return tag(lab(x.t,x.r)+picksTxt(D.own[x.g+'|'+x.t+'|'+x.r]), me&&r.g!==me&&myW[x.t+'|'+x.r]?'hit':'', x.t); }).join('') +
-        r.extra.map(function(x){ return tag(lab(x.t,x.r)+picksTxt(D.own[r.g+'|'+x.t+'|'+x.r]), 'own'+(me&&r.g!==me&&myW[x.t+'|'+x.r]?' hit':''), x.t); }).join('');
-      var wn = r.wn.map(function(x){ return tag(lab(x.t,x.r), me&&r.g!==me&&myO[x.t+'|'+x.r]?'hit':'', x.t); }).join('');
-      return '<tr class="'+cls+'"><td>'+esc(r.g)+'</td><td class="tags">'+(sale||'<span class="note">—</span>')+'</td><td class="tags">'+(wn||'<span class="note">—</span>')+'</td>'+
+      var other = me && r.g!==me;
+      var cell = function(types){ return r.ps.filter(function(x){ return inList(types,x.ty); }).map(function(x){
+        var hit = other && ((x.ty!=='LTF' && hitGive(x.t,gives(x))) || (x.ty!=='LTA' && hitWant(x)));
+        return tag((x.ty==='LTU'||x.ty==='LTD'?x.ty+' ':'')+postText(x), hit?'hit':'', x.t); }).join(''); };
+      var away = cell(['LTA']) + r.extra.map(function(x){ return tag(fmt(x.t,x.r,x.picks), 'own'+(other&&hitGive(x.t,x.picks)?' hit':''), x.t); }).join('');
+      var dash = '<span class="note">—</span>';
+      return '<tr class="'+(r.g===me?'m-me':r.m?'m-'+r.m.cls:'')+'"><td>'+esc(r.g)+'</td><td class="tags">'+(away||dash)+'</td><td class="tags">'+(cell(['LTF'])||dash)+'</td><td class="tags">'+(cell(['LTU','LTD'])||dash)+'</td>'+
         (me?'<td>'+(r.g===me?'You':r.m?esc(r.m.label):'')+'</td>':'')+'</tr>';
     }).join('')+'</tbody></table></div>' : '<div class="note">Nothing posted'+(B.bt!=='All'||B.br!=='All'||B.bg!=='All'?' for these filters':'')+' yet.</div>';
 
-  return h+'<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div><div style="margin-top:16px">'+bd+'</div>';
+  // admin
+  var ad = '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
+    '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
+    '<label>Admin PIN<input type="password" id="tbPin" autocomplete="off" inputmode="numeric" style="width:120px" value="'+esc(tbPin)+'"></label>'+
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button></div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+'</details>';
+
+  return h+'<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div><div style="margin-top:16px">'+bd+'</div>'+ad;
 }
-function tbSave(action, ty, t, r){
-  var body = {action:action, gm:S.tb.me, type:ty, tier:t, round:+r};
-  tbBusy = true; tbMsg = 'Saving…'; render();
+function tbSave(body){
+  body.gm = body.gm!=null ? body.gm : S.tb.me;
+  tbBusy = true; tbMsg = 'Saving…'; tbArm = false; render();
   var ok = function(json){
     tbBusy = false; var o;
     try { o = JSON.parse(json); } catch(e) { tbMsg = 'Save failed.'; render(); return; }
     if (o.postError) { tbMsg = o.postError; render(); return; }
     try { D = index(o); } catch(e) { tbMsg = 'Saved, but reload failed. Press Refresh.'; render(); return; }
-    lastLoad = Date.now(); tbMsg = action==='add' ? 'Saved.' : 'Removed.';
-    if (action==='add') { S.tb.add.t=''; S.tb.add.r=''; }
+    lastLoad = Date.now(); tbMsg = body.action==='add' ? 'Saved.' : body.action==='del' ? 'Removed.' : 'Cleared.';
+    if (body.action==='add') { var A=S.tb.add; A.t=''; A.r=''; A.k=''; A.tr=''; A.tk=''; }
     fixState(); renderHeader(); render();
   };
   var bad = function(err){ tbBusy = false; tbMsg = 'Save failed: '+(err && err.message || err); render(); };
@@ -480,9 +538,19 @@ function renderPF(){
 
 // ---------- Trade Check ----------
 function blankLine(){ return {t:'',r:'',p:''}; }
+function nextSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+(+m[1]+1) : 'Next season'; }
+function futLabel(L){ return L.g+"'s "+nextSeason()+' '+L.t+' '+ord(L.r)+' Round'; }
 function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
 function lineCheck(side, i){
   var L = S.tc[side][i], gm = side==='A'?S.tc.a:S.tc.b;
+  if (L.f) {
+    if (!L.g && !L.t && L.r==='') return {s:'',ok:false,empty:true};
+    if (!L.g || !L.t || L.r==='') return {s:'Fill GM, Tier, Round',ok:false};
+    var fk = L.g+'|'+L.t+'|'+L.r, cnt = 0;
+    ['A','B'].forEach(function(sd){ S.tc[sd].forEach(function(M){ if (M.f && M.g+'|'+M.t+'|'+M.r===fk) cnt++; }); });
+    if (cnt>1) return {s:'Duplicate future pick',ok:false};
+    return {s:'Future pick ('+nextSeason()+')',ok:true,fut:true,L:L};
+  }
   var n = (L.t?1:0)+(L.r!==''?1:0)+(L.p!==''?1:0);
   if (!n) return {s:'',ok:false,empty:true};
   if (!gm) return {s:'Pick the GM first',ok:false};
@@ -508,6 +576,16 @@ function renderSide(side){
     var rounds = []; tp.forEach(function(p){ if (p.t===L.t && rounds.indexOf(p.r)<0) rounds.push(p.r); }); rounds.sort(function(a,b){return a-b;});
     var picks = tp.filter(function(p){ return p.t===L.t && String(p.r)===String(L.r); }).map(function(p){return p.p;}).sort(function(a,b){return (+a||0)-(+b||0);});
     var c = lineCheck(side,i);
+    if (L.f) {
+      var fr = []; if (L.t && D.tierBy[L.t]) for (var q=1;q<=D.tierBy[L.t].rounds;q++) fr.push([q,ord(q)]);
+      h += '<div class="line fut">'+
+        '<select data-line="'+side+'.'+i+'.g" title="Whose future pick">'+opts(D.gms,L.g,'GM')+'</select>'+
+        '<select data-line="'+side+'.'+i+'.t">'+opts(D.tierNames,L.t,'Tier')+'</select>'+
+        '<select data-line="'+side+'.'+i+'.r">'+opts(fr,L.r,'Rd')+'</select>'+
+        '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
+        '<button data-act="del" data-side="'+side+'" data-i="'+i+'" title="Remove line">×</button></div>';
+      return;
+    }
     h += '<div class="line">'+
       '<select data-line="'+side+'.'+i+'.t">'+opts(tiers,L.t,'')+'</select>'+
       '<select data-line="'+side+'.'+i+'.r">'+opts(rounds,L.r,'')+'</select>'+
@@ -515,7 +593,7 @@ function renderSide(side){
       '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
       '<button data-act="del" data-side="'+side+'" data-i="'+i+'" title="Remove line">×</button></div>';
   });
-  h += '<button data-act="add" data-side="'+side+'">+ Add line</button> <button data-act="clear" data-side="'+side+'">Clear</button></div>';
+  h += '<button data-act="add" data-side="'+side+'">+ Add line</button> <button data-act="addf" data-side="'+side+'">+ Add future pick</button> <button data-act="clear" data-side="'+side+'">Clear</button></div>';
   return h;
 }
 function renderTC(){
@@ -529,8 +607,8 @@ function renderTC(){
   h += '<div class="sides">'+renderSide('A')+renderSide('B')+'</div>';
 
   // summary
-  var okA=[], okB=[], problems=0, lines=0;
-  ['A','B'].forEach(function(s){ S.tc[s].forEach(function(L,i){ var c=lineCheck(s,i); if (c.empty) return; lines++; if (c.ok) (s==='A'?okA:okB).push(c.p); else problems++; }); });
+  var okA=[], okB=[], futA=[], futB=[], problems=0, lines=0;
+  ['A','B'].forEach(function(s){ S.tc[s].forEach(function(L,i){ var c=lineCheck(s,i); if (c.empty) return; lines++; if (!c.ok) problems++; else if (c.fut) (s==='A'?futA:futB).push(c.L); else (s==='A'?okA:okB).push(c.p); }); });
   var rows = '', tot = {ab:0,aa:0,bb:0,ba:0};
   D.tierNames.forEach(function(t){
     var ab = a?D.picks.filter(function(p){return p.w===a&&p.t===t;}).length:0;
@@ -546,12 +624,29 @@ function renderTC(){
     : a===b ? '<div class="banner bad">Same GM on both sides.</div>'
     : !lines ? '<div class="banner warn">Add at least one pick.</div>'
     : problems ? '<div class="banner bad">'+problems+' problem line'+(problems>1?'s':'')+'. Only OK lines are counted below.</div>'
-    : '<div class="banner ok">Trade is valid: '+okA.length+' pick'+(okA.length!==1?'s':'')+' for '+okB.length+'.</div>';
+    : '<div class="banner ok">All lines check out: '+(okA.length+futA.length)+' for '+(okB.length+futB.length)+'.</div>';
   h += '<h4 style="margin-top:18px">Pick counts before and after</h4>'+msg+
     '<div class="scroll"><table><thead><tr><th>Tier</th><th class="n">A before</th><th class="n">A after</th><th class="n">A change</th><th class="n">B before</th><th class="n">B after</th><th class="n">B change</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   if (valid) {
-    var txt = 'Trade: '+a+' ⇄ '+b+'\n'+a+' sends: '+okA.map(pickLabel).join(', ')+(okA.length?'':'nothing')+'\n'+b+' sends: '+okB.map(pickLabel).join(', ')+(okB.length?'':'nothing')+'\n(checked '+timeStr(D.builtAt)+')';
-    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly>'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>';
+    // flags: obvious one-sided trades (warning only)
+    var flags = [];
+    if (!okA.length && !futA.length) flags.push(b+' receives nothing.');
+    if (!okB.length && !futB.length) flags.push(a+' receives nothing.');
+    var lesser = function(g1, s1, g2, s2, f2){
+      D.tierNames.forEach(function(t){
+        var x = s1.filter(function(p){return p.t===t;}), y = s2.filter(function(p){return p.t===t;});
+        if (!x.length || !y.length) return;
+        var bx = Math.min.apply(null, x.map(function(p){return +p.p;})), by = Math.min.apply(null, y.map(function(p){return +p.p;}));
+        if (bx < by && y.length===s2.length && !f2.length && y.length<=x.length)
+          flags.push(g1+' gives '+rt(t, D.byKey[t+'|'+bx].r)+' ('+bx+') for a lower '+t+' pick and nothing else.');
+      });
+    };
+    lesser(a, okA, b, okB, futB); lesser(b, okB, a, okA, futA);
+    if (flags.length) h += '<div class="banner warn" style="margin-top:12px"><b>Check this trade:</b><ul>'+flags.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul></div>';
+    var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
+    var recv = function(cur, fut){ var l = cur.slice().sort(srt).map(function(p){ return fmt(p.t,p.r,[p.p]); }).concat(fut.map(futLabel)); return l.length ? l.join('\n') : '(nothing)'; };
+    var txt = a+' receives:\n'+recv(okB,futB)+'\n\n'+b+' receives:\n'+recv(okA,futA);
+    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>';
   }
   return h;
 }
@@ -671,10 +766,14 @@ document.addEventListener('change', function(e){
     if (el.dataset.num) v = +v;
     setPath(el.dataset.k, v);
     if (el.dataset.k==='pf.tier') S.pf.round = 1;
-    if (el.dataset.k==='tb.add.ty') { S.tb.add.t=''; S.tb.add.r=''; }
-    if (el.dataset.k==='tb.add.t') S.tb.add.r='';
-    if (el.dataset.k==='tb.me') tbMsg='';
-    if (el.dataset.k==='tb.add.r' && !el.value) S.tb.add.r='';
+    var TA = S.tb.add, kk = el.dataset.k;
+    if (kk==='tb.add.ty') { TA.t=''; TA.r=''; TA.k=''; TA.tr=''; TA.tk=''; }
+    if (kk==='tb.add.t') { TA.r=''; TA.k=''; TA.tr=''; TA.tk=''; }
+    if (kk==='tb.add.r') { TA.k=''; TA.tk=''; }
+    if (kk==='tb.add.tr') TA.tk='';
+    if (/^tb\.add\.(r|k|tr|tk)$/.test(kk) && !el.value) setPath(kk,'');
+    if (kk==='tb.me') tbMsg='';
+    if (kk==='tb.clr') tbArm=false;
     render();
   } else if (el.dataset.line) {
     var b = el.dataset.line.split('.'), L = S.tc[b[0]][+b[1]];
@@ -682,13 +781,15 @@ document.addEventListener('change', function(e){
     if (b[2]==='t') { L.r=''; L.p=''; }
     if (b[2]==='r') { L.p=''; }
     // auto-fill the round/pick when there is only one choice
-    var gm = b[0]==='A'?S.tc.a:S.tc.b, tp = gm?tradable(gm):[];
+    var gm = b[0]==='A'?S.tc.a:S.tc.b, tp = (gm && !L.f)?tradable(gm):[];
     if (L.t && L.r==='') { var rs=[]; tp.forEach(function(p){ if (p.t===L.t && rs.indexOf(p.r)<0) rs.push(p.r); }); if (rs.length===1) L.r=String(rs[0]); }
     if (L.t && L.r!=='' && L.p==='') { var ps=tp.filter(function(p){return p.t===L.t&&String(p.r)===String(L.r);}); if (ps.length===1) L.p=String(ps[0].p); }
     render();
   }
 });
 var qTimer;
+document.addEventListener('input', function(e){ if (e.target.id==='tbPin') { tbPin = e.target.value; if (tbArm) { tbArm=false; var bt=document.querySelector('[data-act="tbclear"]'); if (bt) bt.textContent='Clear '+(S.tb.clr?S.tb.clr+'’s list':'everyone’s lists'); } } });
+document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.dataset.k==='tp.q') {
@@ -705,8 +806,10 @@ document.addEventListener('click', function(e){
   if (el.id==='statusPill') { if (D) { showChecks=!showChecks; renderChecks(); } return; }
   if (el.dataset.sort) { var k=el.dataset.sort; if (S.tp.sort===k) S.tp.dir=-S.tp.dir; else { S.tp.sort=k; S.tp.dir = (k==='gm'||k==='fr')?1:-1; } render(); return; }
   var act = el.dataset.act, side = el.dataset.side;
-  if (act==='tbadd') { var A=S.tb.add; if (A.t && A.r) tbSave('add', A.ty, A.t, A.r); return; }
-  if (act==='tbdel') { tbSave('del', el.dataset.ty, el.dataset.t, el.dataset.r); return; }
+  if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
+  if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
+  if (act==='tbclear') { if (!tbArm) { tbArm=true; render(); return; } tbSave({action:'clear', gm:S.tb.clr, pin:tbPin}); tbPin=''; return; }
+  if (act==='addf') { S.tc[side].push({f:1, g:(side==='A'?S.tc.a:S.tc.b)||'', t:'', r:''}); render(); return; }
   if (act==='add') { S.tc[side].push(blankLine()); render(); }
   else if (act==='del') { S.tc[side].splice(+el.dataset.i,1); if (!S.tc[side].length) S.tc[side].push(blankLine()); render(); }
   else if (act==='clear') { S.tc[side]=[blankLine()]; render(); }
