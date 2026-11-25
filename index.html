@@ -127,7 +127,7 @@ var S = {
   tab:'pf',
   pf:{tier:'',round:1,keepers:false},
   tc:{a:'',b:'',A:[],B:[]},
-  gp:{gm:''},
+  gp:{gm:'',tier:'All',keepers:true},
   pbt:{tier:'All',hl:''},
   tp:{sort:'gm',dir:1,tier:'All',q:''}
 };
@@ -236,6 +236,7 @@ function fixState(){
   if (S.pbt.hl && D.gms.indexOf(S.pbt.hl)<0) S.pbt.hl='';
   if (S.tp.tier!=='All' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
   if (S.gp.gm && D.gms.indexOf(S.gp.gm)<0) S.gp.gm='';
+  if (S.gp.tier!=='All' && tn.indexOf(S.gp.tier)<0) S.gp.tier='All';
   if (!S.gp.gm) S.gp.gm = D.gms[0]||'';
   // Trade Check GMs and lines are kept on purpose: the checks flag anything no longer valid.
   if (S.tc.a && D.gms.indexOf(S.tc.a)<0) S.tc.a='';
@@ -399,11 +400,14 @@ function renderGP(){
   });
   rows += '<tr class="total"><td>Total</td><td class="n">'+T.o+'</td><td class="n">'+T.w+'</td><td class="n">'+fmtChange(T.w-T.o)+'</td><td class="n">'+T.k+'</td><td class="n">'+T.tr+'</td></tr>';
   var order = function(a,b){ return ((D.tierBy[b.t]||{}).rank||0)-((D.tierBy[a.t]||{}).rank||0) || a.r-b.r || (+a.p||0)-(+b.p||0); };
-  var owned = D.picks.filter(function(p){return p.w===gm;}).sort(order);
+  var owned = D.picks.filter(function(p){return p.w===gm && (S.gp.tier==='All' || p.t===S.gp.tier) && (S.gp.keepers || !p.k);}).sort(order);
   var away = D.picks.filter(function(p){return p.o===gm && p.w!==gm;}).sort(order);
   h += '<div class="grid2">'+
     '<div><h4>By tier</h4><div class="scroll"><table><thead><tr><th>Tier</th><th class="n">Original</th><th class="n">Owned</th><th class="n">Net</th><th class="n">Keepers</th><th class="n">Tradable</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
-    '<div><h4>Picks owned ('+owned.length+')</h4><div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th class="n">In rd</th><th>Original owner</th><th>Status</th></tr></thead><tbody>'+
+    '<div><h4>Picks owned ('+owned.length+')</h4>'+
+    '<div class="controls"><label>Tier<select data-k="gp.tier">'+opts([['All','All tiers']].concat(D.tierNames),S.gp.tier)+'</select></label>'+
+    '<label class="inline"><input type="checkbox" data-k="gp.keepers"'+(S.gp.keepers?' checked':'')+'> Show keepers</label></div>'+
+    '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th class="n">In rd</th><th>Original owner</th><th>Status</th></tr></thead><tbody>'+
       owned.map(function(p){ var st = p.k?'Keeper (locked)':p.o===gm?'Own':'Acquired'; return '<tr class="'+(p.k?'keeper':st==='Acquired'?'traded':'')+'"><td>'+chip(p.t)+esc(p.t)+'</td><td class="n">'+esc(p.r)+'</td><td class="n">'+esc(p.p)+'</td><td class="n">'+esc(p.pr)+'</td><td>'+esc(p.o)+'</td><td>'+esc(st)+(p.k?' · '+esc(p.k):'')+'</td></tr>'; }).join('')+
     '</tbody></table></div></div>'+
     '<div><h4>Picks traded away ('+away.length+')</h4><div class="scroll" style="max-height:70vh"><table><thead><tr><th>Tier</th><th class="n">Rd</th><th class="n">Pick #</th><th>Now owned by</th></tr></thead><tbody>'+
