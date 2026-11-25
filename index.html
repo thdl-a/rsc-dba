@@ -511,20 +511,55 @@ function renderTB_(){
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
+// Trade Block saves: add/remove show instantly, then save in the background one at a time.
+// If the server rejects a save, that change is undone and the reason is shown.
+var tbQueue = [], tbRunning = false;
+function tbKey(p){ return [p.g,p.ty,p.t,p.r,p.k,p.tr,p.tk].join('|'); }
+function tbPost(body){
+  var o = function(v){ return (v===''||v==null) ? '' : +v; };
+  return {g:String(body.gm), ty:body.type, t:String(body.tier), r:+body.round, k:o(body.pick), tr:o(body.toRound), tk:o(body.toPick)};
+}
+function tbApply(action, p){   // change the local list; returns true if something changed
+  var k = tbKey(p);
+  if (action==='add') { if (D.postSet[k]) return false; D.posts.push(p); D.postSet[k]=1; return true; }
+  var before = D.posts.length;
+  D.posts = D.posts.filter(function(x){ return tbKey(x)!==k; }); delete D.postSet[k];
+  return D.posts.length!==before;
+}
 function tbSave(body){
   body.gm = body.gm!=null ? body.gm : S.tb.me;
-  tbBusy = true; tbMsg = 'Saving…'; tbArm = false; render();
-  var ok = function(json){
-    tbBusy = false; var o;
-    try { o = JSON.parse(json); } catch(e) { tbMsg = 'Save failed.'; render(); return; }
-    if (o.postError) { tbMsg = o.postError; render(); return; }
-    try { D = index(o); } catch(e) { tbMsg = 'Saved, but reload failed. Press Refresh.'; render(); return; }
-    remember(json);
-    lastLoad = Date.now(); tbMsg = body.action==='add' ? 'Saved.' : body.action==='del' ? 'Removed.' : 'Cleared.';
+  tbArm = false;
+  var job = {body:body, undo:null};
+  if (body.action==='add' || body.action==='del') {
+    var p = tbPost(body);
+    if (tbApply(body.action, p)) job.undo = function(){ tbApply(body.action==='add'?'del':'add', p); };
     if (body.action==='add') { var A=S.tb.add; A.t=''; A.r=''; A.k=''; A.tr=''; A.tk=''; }
-    fixState(); renderHeader(); render();
+  } else tbBusy = true;   // Clear waits for the server (needs the PIN)
+  tbQueue.push(job);
+  tbMsg = 'Saving…'; render();
+  tbNext();
+}
+function tbNext(){
+  if (tbRunning || !tbQueue.length) return;
+  tbRunning = true;
+  var job = tbQueue.shift(), body = job.body;
+  var done = function(){ tbRunning = false; if (tbQueue.length) tbNext(); };
+  var reject = function(msg){
+    if (job.undo) job.undo();
+    tbBusy = false; tbMsg = msg; render(); done();
   };
-  var bad = function(err){ tbBusy = false; tbMsg = 'Save failed: '+(err && err.message || err); render(); };
+  var ok = function(json){
+    var o;
+    try { o = JSON.parse(json); } catch(e) { reject('Save failed.'); return; }
+    if (o.postError) { reject(o.postError); return; }
+    if (!tbQueue.length) {   // last pending save: show exactly what the server has
+      try { D = index(o); remember(json); lastLoad = Date.now(); } catch(e) {}
+      tbMsg = body.action==='add' ? 'Saved.' : body.action==='del' ? 'Removed.' : 'Cleared.';
+      fixState(); renderHeader();
+    }
+    tbBusy = false; render(); done();
+  };
+  var bad = function(err){ reject('Save failed: '+(err && err.message || err)); };
   if (typeof google !== 'undefined' && google.script && google.script.run) {
     google.script.run.withSuccessHandler(ok).withFailureHandler(bad).savePost(JSON.stringify(body));
   } else {
