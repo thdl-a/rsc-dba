@@ -39,7 +39,8 @@ const TIER_COLORS = {
   'Amateur':    '#f3a9a9'
 };
 
-const FRESH_SECONDS  = 60;     // how long visitors share one read of the sheet
+const FRESH_SECONDS  = 180;    // how long visitors share one read of the sheet
+const WARM_AGE       = 110;    // warmCache trigger rebuilds once the cached copy is this old (seconds)
 const BACKUP_SECONDS = 21000;  // ~6 h (cache max): last good copy, served if a read fails
 const MIN_FORCE_AGE  = 15;     // Refresh button cannot re-read more often than this (seconds)
 const CACHE_KEY      = 'dba_v1';
@@ -201,6 +202,40 @@ function getData(force) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+// ---- Keep the cache warm (time-driven trigger) ---------------------------
+
+/**
+ * Runs every minute from a trigger. Rebuilds the cached data only when it is
+ * WARM_AGE seconds old or missing, so visitors almost never wait for a sheet read.
+ */
+function warmCache() {
+  const cache = CacheService.getScriptCache();
+  const json = readCache_(cache, CACHE_KEY);
+  if (json) {
+    try { if ((Date.now() - JSON.parse(json).builtAt) / 1000 < WARM_AGE) return; } catch (e) {}
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return; // a visitor or save is already rebuilding
+  try {
+    const fresh = JSON.stringify(build_());
+    writeCache_(cache, CACHE_KEY, fresh, FRESH_SECONDS);
+    writeCache_(cache, CACHE_KEY + '_bak', fresh, BACKUP_SECONDS, 'b');
+  } catch (err) {
+    console.warn('warmCache: ' + (err && err.message || err)); // visitors fall back to the backup copy
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Run once from the editor: creates the every-minute warmCache trigger (replaces any old one). */
+function setupWarmTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'warmCache') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('warmCache').timeBased().everyMinutes(1).create();
+  warmCache();
 }
 
 // ---- Read the sheet -------------------------------------------------------
