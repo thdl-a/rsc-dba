@@ -159,6 +159,50 @@ function savePost_(b) {
   return getData(false);
 }
 
+
+/**
+ * Called from the page. Returns the data as a JSON string.
+ * force = true is the Refresh button: re-reads the sheet unless the cached copy
+ * is younger than MIN_FORCE_AGE seconds.
+ */
+function getData(force) {
+  const cache = CacheService.getScriptCache();
+  const now = Date.now();
+
+  const usable = function (json) {
+    if (!json) return false;
+    if (!force) return true;
+    try { return (now - JSON.parse(json).builtAt) / 1000 < MIN_FORCE_AGE; } catch (e) { return false; }
+  };
+
+  let json = readCache_(cache, CACHE_KEY);
+  if (usable(json)) return json;
+
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(15000);
+  try {
+    // Another visitor may have refreshed while we waited for the lock.
+    json = readCache_(cache, CACHE_KEY);
+    if (usable(json)) return json;
+
+    json = JSON.stringify(build_());
+    writeCache_(cache, CACHE_KEY, json, FRESH_SECONDS);
+    writeCache_(cache, CACHE_KEY + '_bak', json, BACKUP_SECONDS, 'b');
+    return json;
+  } catch (err) {
+    const bak = readCache_(cache, CACHE_KEY + '_bak');
+    if (bak) {
+      const data = JSON.parse(bak);
+      data.stale = true;
+      data.error = String(err && err.message || err);
+      return JSON.stringify(data);
+    }
+    throw err;
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
 // ---- Read the sheet -------------------------------------------------------
 
 function build_() {
