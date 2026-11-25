@@ -120,6 +120,34 @@ SHEET
   First use of a new link: open Contracts Data and click Allow access.
 
 =====================================================================
+Nov 25, 2026 (evening)
+=====================================================================
+
+SPEED
+- Code.gs: new warmCache() runs every minute from a time-driven trigger and
+  rebuilds the cached data only when it is about 110 s old, so visitors rarely
+  wait for a sheet read. Cache lifetime is now 180 s (data is at most ~3 min old).
+  setupWarmTrigger() creates the trigger (run it once from the editor).
+  Refresh still forces a fresh read (limited to once per 15 s).
+- Web app: the last good data is kept in the browser and shown instantly on the
+  next visit, then refreshed in the background.
+
+TRADE BLOCK (web app)
+- Add and remove show instantly and save in the background, in order. If the
+  server rejects a save, the change is undone and the reason is shown.
+  Clear (Admin) still waits for the server.
+- Labels: "GM Name" for the picker, "<GM>'s Trade Board" heading; the banner
+  says "Choose a GM".
+
+GM PICKS (web app)
+- Layout fix: three equal-width panels with the Tier filter and "Show keepers"
+  in the top controls row so the tables align.
+
+WEB APP
+- Theme button in the header cycles Auto / Light / Dark (saved per browser).
+- Footer: "Found a bug? DM w.ntr on Discord" and "Enjoying it so far? Send a cookie".
+
+=====================================================================
 PENDING / LATER
 =====================================================================
 - Apps Script copy of Index.html not updated (the /exec page lacks the newest changes).
