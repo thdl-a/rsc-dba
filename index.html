@@ -4,6 +4,7 @@
 <base target="_top">
 <meta charset="utf-8">
 <title>RSC Draft Board Analyzer</title>
+<script>try{var t=localStorage.getItem('rscTheme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 <style>
 :root{
   --bg:#f6f6f4; --panel:#ffffff; --ink:#1b1b1b; --muted:#6b6b6b; --line:#e2e2de;
@@ -13,13 +14,21 @@
   --grad:52,168,83; --gradT:66,133,244;
 }
 @media (prefers-color-scheme: dark){
-  :root{
+  :root:not([data-theme=light]){
     --bg:#151515; --panel:#1f1f1f; --ink:#ececec; --muted:#a0a0a0; --line:#333;
     --head:#000; --headInk:#ffd34d; --input:#3a3320;
     --ok:#81c995; --okBg:#1e3a27; --bad:#f28b82; --badBg:#4a2422; --warn:#fdd663; --warnBg:#43391b;
     --keeper:#444; --traded:#1e3a27; --band:#262626; --hl:#4a4318; --hlHead:#ffd34d;
   }
 }
+:root[data-theme=dark]{
+    --bg:#151515; --panel:#1f1f1f; --ink:#ececec; --muted:#a0a0a0; --line:#333;
+    --head:#000; --headInk:#ffd34d; --input:#3a3320;
+    --ok:#81c995; --okBg:#1e3a27; --bad:#f28b82; --badBg:#4a2422; --warn:#fdd663; --warnBg:#43391b;
+    --keeper:#444; --traded:#1e3a27; --band:#262626; --hl:#4a4318; --hlHead:#ffd34d;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 header{background:var(--head);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
@@ -115,7 +124,8 @@ td.tags{white-space:normal;min-width:180px}
 tr.m-two td{background:var(--okBg)}
 tr.m-one td{background:var(--warnBg)}
 tr.m-me td{background:#e3eefc}
-@media (prefers-color-scheme: dark){ tr.m-me td{background:#1d2b3d} }
+@media (prefers-color-scheme: dark){ :root:not([data-theme=light]) tr.m-me td{background:#1d2b3d} }
+:root[data-theme=dark] tr.m-me td{background:#1d2b3d}
 </style>
 </head>
 <body>
@@ -124,6 +134,7 @@ tr.m-me td{background:#e3eefc}
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>
+    <button id="themeBtn" title="Switch between Auto, Light and Dark">Theme: Auto</button>
     <button id="refreshBtn" title="Re-read the sheet">↻ Refresh</button>
   </div>
 </header>
@@ -842,6 +853,20 @@ document.addEventListener('visibilitychange', function(){
 
 renderTabs();
 load(false);
+})();
+</script>
+<script>
+(function(){
+  var b=document.getElementById('themeBtn'),r=document.documentElement,ORDER=['auto','light','dark'];
+  function cur(){var t=r.getAttribute('data-theme');return t==='light'||t==='dark'?t:'auto';}
+  function show(){b.textContent='Theme: '+cur().charAt(0).toUpperCase()+cur().slice(1);}
+  b.addEventListener('click',function(){
+    var n=ORDER[(ORDER.indexOf(cur())+1)%3];
+    if(n==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',n);
+    try{if(n==='auto')localStorage.removeItem('rscTheme');else localStorage.setItem('rscTheme',n);}catch(e){}
+    show();
+  });
+  show();
 })();
 </script>
 </body>
