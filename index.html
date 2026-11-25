@@ -258,7 +258,7 @@ function fixState(){
   if (!(S.pf.round>=1 && S.pf.round<=rr)) S.pf.round = 1;
   if (S.pbt.tier!=='All' && tn.indexOf(S.pbt.tier)<0) S.pbt.tier='All';
   if (S.pbt.hl && D.gms.indexOf(S.pbt.hl)<0) S.pbt.hl='';
-  if (S.tp.tier!=='All' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
+  if (S.tp.tier!=='All' && S.tp.tier!=='Not Playing' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
   if (S.tb.me && D.gms.indexOf(S.tb.me)<0) S.tb.me='';
   if (['LTF','LTA','LTU','LTD'].indexOf(S.tb.add.ty)<0) S.tb.add = {ty:'LTF',t:'',r:'',k:'',tr:'',tk:''};
   if (S.tb.clr && D.gms.indexOf(S.tb.clr)<0) S.tb.clr='';
@@ -725,7 +725,7 @@ function renderTP(){
     var inf = D.info[g]||{}, c = {}, tot=0;
     tiers.forEach(function(t){ c[t]=0; });
     D.picks.forEach(function(p){ if (p.w===g && c.hasOwnProperty(p.t)) { c[p.t]++; tot++; } });
-    return {gm:g, rank:inf.rank===''?0:+inf.rank||0, tier:inf.tier||'', fr:inf.fr||'', c:c, total:tot};
+    return {gm:g, rank:tierRank(inf.tier), tier:inf.tier||'', fr:inf.fr||'', c:c, total:tot};
   });
   var q = S.tp.q.trim().toLowerCase();
   rows = rows.filter(function(r){ return (S.tp.tier==='All' || r.tier===S.tp.tier) && (!q || r.gm.toLowerCase().indexOf(q)>=0); });
@@ -743,14 +743,14 @@ function renderTP(){
   var maxT = Math.max.apply(null,[1].concat(rows.map(function(r){return r.total;})));
   function th(k,label,num){ var on=S.tp.sort===k; return '<th data-sort="'+esc(k)+'" class="'+(num?'n':'')+'">'+label+(on?'<span class="arr">'+(dir>0?'▲':'▼')+'</span>':'')+'</th>'; }
   var h = '<div class="controls">'+
-    '<label>GM’s Tier<select data-k="tp.tier">'+opts([['All','All']].concat(tiers),S.tp.tier)+'</select></label>'+
+    '<label>GM’s Tier<select data-k="tp.tier">'+opts([['All','All']].concat(tiers,['Not Playing']),S.tp.tier)+'</select></label>'+
     '<label>Find GM<input type="text" data-k="tp.q" value="'+esc(S.tp.q)+'" placeholder="part of a name"></label>'+
     '<span class="note">Click a column header to sort; click again to reverse. '+rows.length+' GM'+(rows.length!==1?'s':'')+'.</span></div>';
   if (!rows.length) return h+'<div class="banner warn">No GMs match.</div>';
-  h += '<div class="scroll" id="tp" style="max-height:78vh"><table><thead><tr>'+th('rank','#',true)+th('tier','GM’s Tier')+th('gm','GM')+th('fr','Franchise')+
+  h += '<div class="scroll" id="tp" style="max-height:78vh"><table><thead><tr>'+th('tier','GM’s Tier')+th('gm','GM')+th('fr','Franchise')+
     tiers.map(function(t){ return th(t,esc(t),true); }).join('')+th('total','Total',true)+'</tr></thead><tbody>';
   rows.forEach(function(r){
-    h += '<tr><td class="n">'+(r.rank||'')+'</td><td>'+(r.tier?chip(r.tier)+esc(r.tier):'')+'</td><td><b>'+esc(r.gm)+'</b></td><td>'+esc(r.fr)+'</td>';
+    h += '<tr><td>'+(r.tier?chip(r.tier)+esc(r.tier):'')+'</td><td><b>'+esc(r.gm)+'</b></td><td>'+esc(r.fr)+'</td>';
     tiers.forEach(function(t){ var v=r.c[t]; h += '<td class="n" style="'+(v>=8?'background:#ee82ee;color:#111;border-bottom-color:rgba(0,0,0,.1)':(v>=1&&v<=4)?'background:#fff2cc;color:#111;border-bottom-color:rgba(0,0,0,.1)':v>=5?'background:'+({5:'#d9ead3',6:'#b6d7a8',7:'#93c47d'}[v])+';color:#111;border-bottom-color:rgba(0,0,0,.1)':'')+'">'+v+'</td>'; });
     h += '<td class="n" style="font-weight:700;background:rgba(var(--gradT),'+(r.total/maxT*0.5).toFixed(3)+')">'+r.total+'</td></tr>';
   });
