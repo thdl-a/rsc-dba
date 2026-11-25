@@ -1,0 +1,71 @@
+RSC Draft Board Analyzer - Changelog
+Baseline: the Apps Script web app handed off on Nov 24-25, 2026
+(Code.gs + Index.html served at the /exec link; 5 tabs: Pick Finder, Trade Check,
+GM Picks, Picks by Tier, Total Picks).
+
+=====================================================================
+Nov 25, 2026
+=====================================================================
+
+HOSTING (GitHub Pages)
+- Site now hosted at https://thdl-a.github.io/rsc-dba/ (repo thdl-a/rsc-dba, public).
+- Code.gs: doGet returns JSON when called with ?action=data (and &force=1 for Refresh).
+  The /exec link still serves the old page.
+- index.html: loads data with fetch() from the /exec link; falls back to
+  google.script.run when opened inside Apps Script.
+- Repo files: index.html, Code.gs (SHEET_ID redacted), README.md.
+
+FUTURE-PROOFING (S28 and beyond)
+- Sheet, Import tab: B5 / B6 hold the source tab names; the IMPORTRANGE formulas in
+  Picks Data, Tier Settings and Teams Data now read those cells.
+- Code.gs: season label is read automatically from the draft layout file name
+  ("S##" in the file linked in Import!B1). Import!B3 overrides it if filled.
+- Header and browser tab: "RSC Draft Board Analyzer - S27".
+
+TOTAL PICKS
+- Sheet (TotalPicks tab, E4:N53) conditional formatting: 8+ fuchsia, 1-4 pale yellow,
+  5-7 green gradient, 0 gray text.
+- Web app: 1-4 pale yellow (#fff2cc), 5 / 6 / 7 three distinct greens
+  (#d9ead3 / #b6d7a8 / #93c47d), 8+ soft fuchsia (#ee82ee). No bold.
+
+PICKS BY TIER (web app)
+- Tier gridlines made subtle (faint borders instead of heavy black lines).
+  Layout and gray keeper shading unchanged.
+
+GM PICKS (web app)
+- "Picks owned" list: new Tier filter and "Show keepers" checkbox.
+
+TRADE BLOCK (new, first tab in the sheet and the web app)
+- Sheet tab "Trade Block":
+  - Postings (A:F): GM, Want/Offer, Tier, Round. Status and Pick #s fill in
+    automatically; an Offer the GM doesn't own shows "Not owned".
+  - Matches (H:K): pick a GM in I1 ("Viewing as") to see other GMs who match.
+  - Board (M:P): everything posted, with match type vs. the viewing GM.
+  - Helper lists in hidden columns X:Z.
+- Web app tab "Trade Block":
+  - Viewing as: pick your GM (remembered in the browser).
+  - My postings: add Wants and For sale items by tier and round; For sale only
+    lists tier/rounds you own (keepers excluded). Each add/remove saves one row,
+    so a GM and their helpers can edit the same list without overwriting each other.
+  - Matches: Two-way * > Two-way > Has your want * / Wants your offer.
+    "Has your want" (owned, not listed) is hidden behind a checkbox.
+    * = posted for sale; no * = owned but not listed.
+  - Board: all postings with Tier / Round / GM filters and an
+    "Include owned picks (not listed)" toggle; items matching your wants or
+    offers are highlighted, rows colored by match type.
+- Code.gs: new doPost / savePost save one posting to the sheet's Trade Block tab
+  after checking the GM, tier/round and ownership (for Offers); getData now also
+  returns the postings.
+- Trade Check tab kept unchanged.
+
+=====================================================================
+PENDING / LATER
+=====================================================================
+- Trade Check Discord summary format:
+    GM-1 receives:
+    1st Round Veteran (12)
+  plus future picks as "GM's S## Tier # Round" (current season + 1).
+- Apps Script copy of Index.html not updated (the /exec page lacks the newest changes).
+- S28-update-steps.txt predates the Import B5/B6 tab-name cells, season auto-detect
+  and Trade Block reset; needs a refresh.
+- Trade Block sample rows (sheet rows 4-15) to delete after testing.
