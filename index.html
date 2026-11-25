@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<title>RSC Draft Board Analyzer</title>
+<title>RSC Draft Board</title>
 <style>
 :root{
   --bg:#f6f6f4; --panel:#ffffff; --ink:#1b1b1b; --muted:#6b6b6b; --line:#e2e2de;
@@ -100,7 +100,7 @@ h4{margin:0 0 6px;font-size:14px}
 </head>
 <body>
 <header>
-  <h1>RSC Draft Board Analyzer</h1>
+  <h1>RSC Draft Board<span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>
@@ -161,7 +161,7 @@ function timeStr(ms){ var d=new Date(ms); return d.toLocaleTimeString([], {hour:
 
 // ---------- data ----------
 function index(raw){
-  var d = { builtAt: raw.builtAt, stale: !!raw.stale, error: raw.error||'', colors: raw.colors||{}, errorCells: raw.errorCells||0 };
+  var d = { season: String(raw.season||'').trim(), builtAt: raw.builtAt, stale: !!raw.stale, error: raw.error||'', colors: raw.colors||{}, errorCells: raw.errorCells||0 };
   d.tiers = raw.tiers.map(function(t){ return {name:t[0], teams:+t[1]||0, rounds:+t[2]||0, picks:+t[3]||0, rank:+t[4]||0}; });
   d.tierNames = d.tiers.map(function(t){return t.name;});
   d.tierBy = {}; d.tiers.forEach(function(t){ d.tierBy[t.name]=t; });
@@ -249,6 +249,8 @@ function renderHeader(){
   else if (D.issues.length) { pill.className='pill warn'; pill.textContent=D.issues.length+' data issue'+(D.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
+  $('season').textContent = D.season ? ' · '+D.season : '';
+  document.title = 'RSC Draft Board' + (D.season ? ' · '+D.season : '');
   renderChecks();
 }
 function renderChecks(){
