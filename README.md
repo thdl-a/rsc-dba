@@ -2,7 +2,7 @@
 
 Live draft board for RSC 3s: pick finder, trade check, GM picks, picks by tier, and total picks.
 
-**Live site:** https://thdl-a.github.io/rsc-dba/
+**Live site:** https://dba.rscna.workers.dev/
 
 ## How it works
 - `index.html`: static page hosted on GitHub Pages. All views and Trade Check run in the browser.
