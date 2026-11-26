@@ -33,7 +33,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 header{background:var(--head);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
 header h1{font-size:17px;margin:0;color:var(--headInk);letter-spacing:.3px}
-header h1 a{color:inherit;text-decoration:none}
+header h1 a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.brand-logo{height:36px;width:auto;display:block}
 .meta{font-size:12px;color:#bbb;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
 .pill{border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px;cursor:pointer;border:0}
 .pill.ok{background:#1e8e3e;color:#fff}.pill.warn{background:#f9ab00;color:#111}.pill.bad{background:#d93025;color:#fff}
@@ -131,7 +132,7 @@ tr.m-me td{background:#e3eefc}
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over" onclick="try{localStorage.removeItem('rscdb')}catch(e){}">RSC Draft Board Analyzer</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over" onclick="try{localStorage.removeItem('rscdb')}catch(e){}"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Draft Board Analyzer</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>

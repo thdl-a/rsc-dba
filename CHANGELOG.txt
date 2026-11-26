@@ -4,6 +4,13 @@ Baseline: the Apps Script web app handed off on Nov 24-25, 2026
 GM Picks, Picks by Tier, Total Picks).
 
 =====================================================================
+Nov 26, 2026
+=====================================================================
+
+HEADER
+- Added the RSC logo (transparent PNG, rsc-logo.png) to the left of the page title.
+
+=====================================================================
 Nov 25, 2026
 =====================================================================
 
