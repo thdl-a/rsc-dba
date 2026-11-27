@@ -1188,7 +1188,6 @@ function renderTC(){
       });
     };
     lesser(a, okA, b, okB, futB.concat(plB)); lesser(b, okB, a, okA, futA.concat(plA));
-    if (flags.length) h += '<div class="banner warn" style="margin-top:12px"><b>Check this trade:</b><ul>'+flags.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul></div>';
     var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
     var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel), pls.map(function(L){ return plName(L)+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
     var plAll = plA.concat(plB), plId = function(L){ var pp = D.players.filter(function(p){ return p.n===L.n; })[0]; return pp ? pp.id : ''; };
@@ -1201,6 +1200,7 @@ function renderTC(){
       (plWait ? '<div class="note" style="margin-top:6px">Looking up Discord names…</div>' : '')+
       (plMiss.length ? '<div class="note" style="margin-top:6px">No Discord link for '+esc(plMiss.join(', '))+(DEMO?' (the demo has no Discord ids)':'')+' (the name is used instead).</div>' : '')+
       (tcMention.err ? '<div class="note" style="margin-top:6px">Could not look up Discord names just now; names are shown.</div>' : '');
+    if (flags.length) h += '<div class="banner warn" style="margin-top:12px"><b>Check this trade:</b><ul>'+flags.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul></div>';
   }
   h += countsHtml;
   return h;
