@@ -219,7 +219,7 @@ function savePost_(b) {
       }
     }
     SpreadsheetApp.flush();
-    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr'); // next read rebuilds with the change
+    refreshBoard_(ss);
   } finally {
     lock.releaseLock();
   }
@@ -348,7 +348,7 @@ function pasteTrades_(b, gm, fail, test) {
     }
     if (newNotes !== null) setNotes_(ss, gm, newNotes, by);
     SpreadsheetApp.flush();
-    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr');
+    refreshBoard_(ss);
   } finally {
     lock.releaseLock();
   }
@@ -396,7 +396,7 @@ function saveNotes_(b, gm, fail) {
     if (!readPickContext_(ss).picks.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
     setNotes_(ss, gm, text, String(b.postedBy || '').slice(0, 100));
     SpreadsheetApp.flush();
-    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr');
+    refreshBoard_(ss);
   } finally {
     lock.releaseLock();
   }
@@ -652,14 +652,7 @@ function build_() {
   const season = readSeason_(ss);
 
   // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
-  const posts = [];
-  try {
-    const bSh = blockSheet_(ss);
-    if (bSh) blockRange_(bSh, false).getDisplayValues().forEach(function (r) {
-      const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
-      if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
-    });
-  } catch (e) { /* optional; never break the data read */ }
+  const posts = readPosts_(ss);
 
   // Notes per GM (tab "Trade Notes")
   let notes = {};
@@ -677,6 +670,40 @@ function build_() {
     posts: posts,
     notes: notes
   };
+}
+
+// The Trade Board postings as [gm, type, tier, round, pick, toRound, toPick] rows.
+function readPosts_(ss) {
+  const posts = [];
+  try {
+    const bSh = blockSheet_(ss);
+    if (bSh) blockRange_(bSh, false).getDisplayValues().forEach(function (r) {
+      const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
+      if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
+    });
+  } catch (e) { /* optional; never break the data read */ }
+  return posts;
+}
+
+// After a Trade Board save: put the fresh postings and Notes into the cached data instead of
+// rebuilding everything (the picks, tiers and totals did not change). Falls back to a normal rebuild
+// on the next read when nothing is cached. builtAt is kept, so the picks still refresh on schedule.
+function refreshBoard_(ss) {
+  const cache = CacheService.getScriptCache();
+  try {
+    const json = readCache_(cache, CACHE_KEY);
+    if (json) {
+      const d = JSON.parse(json);
+      d.posts = readPosts_(ss);
+      d.notes = {};
+      try { d.notes = readNotes_(ss); } catch (e) { /* optional */ }
+      const out = JSON.stringify(d);
+      writeCache_(cache, CACHE_KEY, out, FRESH_SECONDS);
+      writeCache_(cache, CACHE_KEY + '_bak', out, BACKUP_SECONDS, 'b');
+      return;
+    }
+  } catch (e) { /* fall through to a rebuild */ }
+  cache.remove(CACHE_KEY + '_ptr');
 }
 
 // Season label: Import!B3 if filled (manual override), otherwise the "S##" found

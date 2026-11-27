@@ -412,3 +412,17 @@ test('test mode: del removes only a TEST row, and a real del cannot remove a tes
   saved(w.api.savePost_(adm({ action: 'del', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
   assert.equal(rows(w).length, 0);
 });
+
+test('a save updates the cached data in place (no full rebuild): fresh posts and notes, same builtAt', () => {
+  const w = world();
+  const first = JSON.parse(w.api.getData(false));
+  const out = saved(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 1 })));
+  assert.equal(out.builtAt, first.builtAt);                      // not rebuilt
+  assert.equal(out.posts.length, 1);
+  const n = saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'hello' })));
+  assert.equal(n.builtAt, first.builtAt);
+  assert.equal(n.notes.Alpha, 'hello'); assert.equal(n.posts.length, 1);
+  const again = JSON.parse(w.api.getData(false));                // a later read sees the same
+  assert.equal(again.builtAt, first.builtAt); assert.equal(again.posts.length, 1); assert.equal(again.notes.Alpha, 'hello');
+  assert.deepEqual(again.picks, first.picks);
+});
