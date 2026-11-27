@@ -238,3 +238,10 @@ Nov 27, 2026 - Admin role replaces the Admin PIN
   roles the Worker sends), not the Admin PIN. Clear still needs a second click to confirm. The Admin
   section only shows for Admins. ADMIN_PIN is no longer used.
 - A person who loses the Admin role keeps it on this site until their sign-in expires (14 days) or they sign out.
+
+=====================================================================
+Nov 27, 2026 - Trade Check summary wording
+=====================================================================
+- The Discord trade summary now reads "Hawkish's S28 1st Round Rival" for every pick (the sender,
+  the pick's season, the round, the tier). Future picks use the next season ("dyl's S29 2nd Round Rival").
+  Pick numbers are no longer in the summary.

@@ -990,7 +990,10 @@ function renderPF(){
 // ---------- Trade Check ----------
 function blankLine(){ return {t:'',r:'',p:''}; }
 function nextSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+(+m[1]+1) : 'Next season'; }
-function futLabel(L){ return L.g+"'s "+nextSeason()+' '+L.t+' '+ord(L.r)+' Round'; }
+function curSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+m[1] : ''; }
+// Trade summary lines: "Hawkish's S28 1st Round Rival" (a current pick), "dyl's S29 2nd Round Rival" (a future pick)
+function sumLabel(gm, season, r, t){ return gm+"'s "+(season?season+' ':'')+ord(r)+' Round '+t; }
+function futLabel(L){ return sumLabel(L.g, nextSeason(), L.r, L.t); }
 function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
 function lineCheck(side, i){
   var L = S.tc[side][i], gm = side==='A'?S.tc.a:S.tc.b;
@@ -1095,8 +1098,8 @@ function renderTC(){
     lesser(a, okA, b, okB, futB); lesser(b, okB, a, okA, futA);
     if (flags.length) h += '<div class="banner warn" style="margin-top:12px"><b>Check this trade:</b><ul>'+flags.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul></div>';
     var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
-    var recv = function(cur, fut){ var l = cur.slice().sort(srt).map(function(p){ return fmt(p.t,p.r,[p.p]); }).concat(fut.map(futLabel)); return l.length ? l.join('\n') : '(nothing)'; };
-    var txt = a+' receives:\n'+recv(okB,futB)+'\n\n'+b+' receives:\n'+recv(okA,futA);
+    var recv = function(sender, cur, fut){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel)); return l.length ? l.join('\n') : '(nothing)'; };
+    var txt = a+' receives:\n'+recv(b,okB,futB)+'\n\n'+b+' receives:\n'+recv(a,okA,futA);
     h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>';
   }
   return h;
