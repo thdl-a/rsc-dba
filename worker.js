@@ -19,7 +19,7 @@
 // ---- Per-app settings: the ONLY part that differs between the DBA and Lineups. ----
 // Everything below this block is identical in both repos; copy fixes across as they are.
 const APP = {
-  title: 'RSC Draft Board Analyzer',
+  title: 'RSC Trade Hub',
   requireRole: true,                // member must have one of MGMT_ROLE_IDS
   allowPost: true,                  // Trade Board saves go through /api/post
   identity: true,                   // keep the member's role ids in the session; Apps Script decides who may post for which GM

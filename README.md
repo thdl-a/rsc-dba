@@ -1,4 +1,4 @@
-# RSC Draft Board Analyzer
+# RSC Trade Hub (formerly Draft Board Analyzer)
 
 Live draft board for RSC 3s management: Trade Board, Trade Check, Pick Finder, GM Picks, Picks by Tier and Total Picks.
 

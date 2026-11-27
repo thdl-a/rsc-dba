@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<title>RSC Draft Board Analyzer</title>
+<title>RSC Trade Hub</title>
 <script>try{var t=localStorage.getItem('rscTheme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 <style>
 :root{
@@ -148,7 +148,7 @@ tr.m-me td{background:#e3eefc}
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Draft Board Analyzer</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Trade Hub</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>
@@ -427,7 +427,7 @@ function renderHeader(){
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
   $('season').textContent = D.season ? ' - '+D.season : '';
-  document.title = 'RSC Draft Board Analyzer' + (D.season ? ' - '+D.season : '');
+  document.title = 'RSC Trade Hub' + (D.season ? ' - '+D.season : '');
   renderChecks();
 }
 function renderChecks(){

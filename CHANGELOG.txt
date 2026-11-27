@@ -276,3 +276,9 @@ Nov 27, 2026 - Trade Check layout and player dropdown
   and Copy waits until it is filled in. A failed lookup shows the name and a note, and does not retry in a loop.
 - The Discord trade summary box now sits above "Pick counts before and after", which is collapsible
   (open by default, remembers your choice while the page is open).
+
+=====================================================================
+Nov 27, 2026 - New name: RSC Trade Hub
+=====================================================================
+- Header, browser tab and sign-in page now say "RSC Trade Hub - S28". The address (dba.rscna.workers.dev),
+  the Apps Script and the sheet keep their names.
