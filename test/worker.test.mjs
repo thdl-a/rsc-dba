@@ -147,7 +147,7 @@ test('matrix: in server, no Management role', async () => {
   if (REQUIRE_ROLE) {
     assert.equal(r.status, 403);
     const t = await r.text();
-    assert.match(t, /Management role/);
+    assert.match(t, /appropriate elevated role/);
     assert.doesNotMatch(t, /discord\.gg\/rsc/);   // in the server: no join prompt
   } else {
     assert.equal(r.status, 302);
