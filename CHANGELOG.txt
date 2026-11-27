@@ -282,3 +282,9 @@ Nov 27, 2026 - New name: RSC Trade Hub
 =====================================================================
 - Header, browser tab and sign-in page now say "RSC Trade Hub - S28". The address (dba.rscna.workers.dev),
   the Apps Script and the sheet keep their names.
+
+=====================================================================
+Nov 27, 2026 - Trade summary wording (current picks)
+=====================================================================
+- Current-season picks read "1st Round Rival (14)": no GM name, no season, pick number in brackets.
+  Future picks keep "dyl's S29 2nd Round Rival" (GM, next season, no number because it is not known yet).

@@ -1004,8 +1004,7 @@ function renderPF(){
 // ---------- Trade Check ----------
 function blankLine(){ return {t:'',r:'',p:''}; }
 function nextSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+(+m[1]+1) : 'Next season'; }
-function curSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+m[1] : ''; }
-// Trade summary lines: "Hawkish's S28 1st Round Rival" (a current pick), "dyl's S29 2nd Round Rival" (a future pick)
+// Trade summary lines: "1st Round Rival (14)" (a current pick, with its pick number) and "dyl's S29 2nd Round Rival" (a future pick: GM, season, no number yet)
 function sumLabel(gm, season, r, t){ return gm+"'s "+(season?season+' ':'')+ord(r)+' Round '+t; }
 function futLabel(L){ return sumLabel(L.g, nextSeason(), L.r, L.t); }
 function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
@@ -1190,7 +1189,7 @@ function renderTC(){
     };
     lesser(a, okA, b, okB, futB.concat(plB)); lesser(b, okB, a, okA, futA.concat(plA));
     var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
-    var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel), pls.map(function(L){ return plName(L)+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
+    var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return fmt(p.t,p.r,[p.p]); }).concat(fut.map(futLabel), pls.map(function(L){ return plName(L)+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
     var plAll = plA.concat(plB), plId = function(L){ var pp = D.players.filter(function(p){ return p.n===L.n; })[0]; return pp ? pp.id : ''; };
     var plName = function(L){ var m = tcMention[plId(L)]; return m ? '<@'+m+'>' : (m===null ? '' : L.n); };   // blank while the Discord id loads
     tcAsk(plAll.map(plId));
