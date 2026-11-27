@@ -340,3 +340,17 @@ test('testRead warns about damaged Discord IDs on the MMS tab', () => {
   w.api.testRead();
   assert.match(w.ctx.Logger.lines.join('\n'), /Discord IDs that look right \(17-19 digits\): 0 of 4 .*damaged/);
 });
+
+test('AGM still works after a franchise rename if the GM is unchanged (backup GM name on the roles tab)', () => {
+  const w = world();
+  vm.runInContext('setupTabs()', w.ctx);
+  const sh = w.book.getSheetByName('Franchise Roles');
+  assert.equal(sh.cells[1][2], 'Alpha');                       // setupTabs filled the GM name
+  sh.cells[1] = ['Art Club OLD NAME', 'ROLE_ART', 'Alpha']; w.store.clear();
+  const who = w.api.resolveWho_('777', [w.AGM, 'ROLE_ART']);
+  assert.equal(who.canPost, true); assert.equal(who.gm, 'Alpha'); assert.equal(who.franchise, 'Art Club');
+  w.api.testRead();
+  assert.match(w.ctx.Logger.lines.join(' | '), /still work through the backup GM name.*Art Club OLD NAME/);
+  sh.cells[1] = ['Art Club OLD NAME', 'ROLE_ART', 'Someone Else']; w.store.clear();   // both changed: cannot tell
+  assert.equal(w.api.resolveWho_('777', [w.AGM, 'ROLE_ART']).canPost, false);
+});

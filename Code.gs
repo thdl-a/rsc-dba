@@ -421,8 +421,12 @@ function resolveWho_(id, roles) {
       hits = readFranchiseRoles_(SpreadsheetApp.openById(sheetId_())).filter(function (r) { return roles.indexOf(r[1]) >= 0; });
     } catch (e) { /* tab missing: reported below */ }
     if (hits.length === 1) {
-      const gm = gmOf(hits[0][0]);
-      if (gm) return win(gm, hits[0][0], 'agm');
+      let gm = gmOf(hits[0][0]), franchise = hits[0][0];
+      if (!gm && hits[0][2]) {   // franchise renamed: the backup GM name on the roles tab still finds it
+        const g = gms.filter(function (x) { return norm_(x[0]) === norm_(hits[0][2]); })[0];
+        if (g) { gm = g[0]; franchise = g[3] || franchise; }
+      }
+      if (gm) return win(gm, franchise, 'agm');
       out.why = 'Your franchise role is for "' + hits[0][0] + '", which has no GM on the Draft Board. Ask an Admin to check the Franchise Roles tab.';
     } else if (hits.length > 1) {
       out.why = 'You have more than one franchise role (' + hits.map(function (r) { return r[0]; }).join(', ') + '), so we cannot tell which GM you assist.';
@@ -439,11 +443,12 @@ function resolveWho_(id, roles) {
   return out;
 }
 
+// Rows of the Franchise Roles tab: [franchise, role id, backup GM name or ''].
 function readFranchiseRoles_(ss) {
   const sh = ss.getSheetByName(TAB_ROLES);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues()
-    .map(function (r) { return [r[0].trim(), r[1].trim()]; })
+  return sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(3, sh.getMaxColumns())).getDisplayValues()
+    .map(function (r) { return [r[0].trim(), r[1].trim(), String(r[2] || '').trim()]; })
     .filter(function (r) { return r[0] && r[1]; });
 }
 
@@ -738,6 +743,9 @@ function checkSetup_(d) {
   const noGm = roles.filter(function (r) { return !frs[norm_(r[0])]; }).map(function (r) { return r[0]; });
   Logger.log('Franchises on the Draft Board with no role row: %s', noRole.length ? noRole.join(', ') : 'none');
   Logger.log('Franchise Roles rows not on the Draft Board (renamed?): %s', noGm.length ? noGm.join(', ') : 'none');
+  const gmNames = {}; d.gms.forEach(function (g) { gmNames[norm_(g[0])] = 1; });
+  const viaBackup = roles.filter(function (r) { return !frs[norm_(r[0])] && r[2] && gmNames[norm_(r[2])]; }).map(function (r) { return r[0]; });
+  if (viaBackup.length) Logger.log('  These still work through the backup GM name; update their franchise name on the tab: %s', viaBackup.join(', '));
   try {
     const cs = contractsBook_();
     const mms = cs.getSheetByName(TAB_MMS);
@@ -766,6 +774,10 @@ function checkSetup_(d) {
  */
 function setupTabs() {
   const ss = SpreadsheetApp.openById(sheetId_());
+  // ONE-TIME STARTING VALUES (S27), used only if the Franchise Roles tab does not exist yet.
+  // After that the TAB is the source of truth: edit franchise names there, not here.
+  const gmBy = {};
+  try { JSON.parse(getData(false)).gms.forEach(function (g) { if (g[3]) gmBy[norm_(g[3])] = g[0]; }); } catch (e) { /* GM column stays empty */ }
   const seed = [
     ['Art Club', '400098109432266752'], ['Buggin Out', '400098135382163468'], ['D20', '445712622055325702'],
     ['Dwarf Haven', '445712465347739648'], ['Fifty-Fifty Pizzeria', '400098132660060160'], ['Inconveniences', '479839341422837788'],
@@ -777,15 +789,15 @@ function setupTabs() {
     ['The Rising', '400098107246903307'], ['The Romp', '611787904468910090'], ['The Shadows', '400098110073733121'],
     ['The Shrine', '832096237171245116'], ['The Sovereign', '408447121469997057'], ['Tyrants of the Sea', '526970418406359060'],
     ['Venom Lab', '408448253408051211']
-  ];
+  ].map(function (x) { return [x[0], x[1], gmBy[norm_(x[0])] || '']; });
   let r = ss.getSheetByName(TAB_ROLES);
   if (!r) {
     r = ss.insertSheet(TAB_ROLES);
-    r.getRange(1, 1, 1, 2).setValues([['Franchise', 'Role ID']]);
+    r.getRange(1, 1, 1, 3).setValues([['Franchise', 'Role ID', 'GM (backup if the franchise is renamed)']]);
     r.getRange(2, 2, seed.length, 1).setNumberFormat('@');   // keep the 18-digit ids as text
-    r.getRange(2, 1, seed.length, 2).setValues(seed);
+    r.getRange(2, 1, seed.length, 3).setValues(seed);
     r.setFrozenRows(1);
-    r.setColumnWidth(1, 220); r.setColumnWidth(2, 190);
+    r.setColumnWidth(1, 220); r.setColumnWidth(2, 190); r.setColumnWidth(3, 260);
     Logger.log('Made %s with %s franchises.', TAB_ROLES, seed.length);
   } else Logger.log('%s already exists, left as is.', TAB_ROLES);
   if (!ss.getSheetByName(TAB_NOTES)) {

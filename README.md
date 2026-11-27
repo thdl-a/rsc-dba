@@ -42,7 +42,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 
 **Who can post.** Everyone with a Management role can view the Trade Board and Trade Check. Only these people can add, remove or paste trades, and only for one GM:
 - **A GM**, for their own franchise. The site finds them from their Discord account through the contracts sheet (the link in `Import!B2`): Discord ID, RSC ID (`MMS` tab), player name (`Contracts` tab), franchise (`Franchises` tab, GM column), then that franchise's GM on the Draft Board. The match is by franchise, not name, because a GM's name can differ between the two sheets.
-- **An Assistant GM**, for their franchise's GM. They need the Assistant GM Discord role (`AGM_ROLE_ID` in `Code.gs`) and exactly one franchise role listed on the **Franchise Roles** tab (Franchise, Role ID).
+- **An Assistant GM**, for their franchise's GM. They need the Assistant GM Discord role (`AGM_ROLE_ID` in `Code.gs`) and exactly one franchise role listed on the **Franchise Roles** tab (Franchise, Role ID, and a backup GM name that `setupTabs` fills in).
 - Admins, Transactions, Numbers and other staff can view only.
 The Worker adds the Discord id and roles to every save, so the browser cannot claim to be someone else, and Apps Script checks it again on every write.
 
