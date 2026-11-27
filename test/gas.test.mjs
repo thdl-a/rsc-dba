@@ -826,3 +826,88 @@ test('maintenance: a damaged flag value still counts as on, and clearing it turn
   delete w.props.MAINT;
   assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
 });
+
+// ---- maintenance owners ------------------------------------------------------------------------------
+const OTHER_ADMIN = { discordId: '555', roles: [ADMIN], postedBy: 'otheradmin' };
+test('maintenance owners: only the listed Discord ids can switch maintenance or restore; other Admins can still back up and look', () => {
+  const w = world();
+  assert.equal(mcall(w, { action: 'maintset', on: true }, OTHER_ADMIN).maint.on, true);   // no list yet: every Admin
+  mcall(w, { action: 'maintset', on: false }, OTHER_ADMIN);
+  w.props.MAINT_OWNERS = ' 444 , 888 ';
+  assert.equal(mcall(w, { action: 'adminstate' }, OTHER_ADMIN).maintOwner, false);
+  assert.equal(mcall(w, { action: 'adminstate' }).maintOwner, true);                       // 444 is listed
+  assert.match(mcall(w, { action: 'maintset', on: true }, OTHER_ADMIN).postError, /maintenance owner/);
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
+  const n = mcall(w, { action: 'adminstate' }).backups.length;
+  assert.equal(mcall(w, { action: 'backupnow' }, OTHER_ADMIN).backups.length, n + 1);
+  assert.equal(mcall(w, { action: 'prunerun' }, OTHER_ADMIN).maint.on, false);
+  assert.equal(mcall(w, { action: 'maintset', on: true }).maint.on, true);                  // an owner
+  assert.match(mcall(w, { action: 'restore', name: mcall(w, { action: 'adminstate' }).backups[0].name }, OTHER_ADMIN).postError, /maintenance owner/);
+  assert.match(mcall(w, { action: 'maintset', on: false }, OTHER_ADMIN).postError, /maintenance owner/);
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, true);                            // still on: the other Admin could not turn it off
+  assert.equal(mcall(w, { action: 'maintset', on: false }).maint.on, false);
+  assert.match(mcall(w, { action: 'maintset', on: true }, { discordId: '888', roles: [] }).postError, /Admins only/);   // listed but not an Admin
+});
+
+// ---- Assistant GMs checked against the contracts sheet ---------------------------------------------------
+const addContract = (w, row) => { const sh = w.contractsBook.getSheetByName('Contracts'); sh.cells.push(row); sh.maxRows = sh.cells.length; };
+const agmWorld = () => {
+  const w = world();
+  vm.runInContext('setupTabs()', w.ctx);
+  const sh = w.book.getSheetByName('Franchise Roles');
+  sh.cells[1] = ['Art Club', 'ROLE_ART']; sh.cells[2] = ['Buggin Out', 'ROLE_BUG'];
+  return w;
+};
+const agmWho = (w, id, role = 'ROLE_ART') => w.api.resolveWho_(id, [w.AGM, role]);
+const chkRows = (w) => { const s = w.book.getSheetByName('AGM Check'); return s ? s.cells.slice(1).filter((r) => r.length).map((r) => r.slice(0, 4).join('|')) : null; };
+
+test('AGM check, report mode (the default): nobody is blocked; mismatches are listed once on the AGM Check tab', () => {
+  const w = agmWorld();
+  assert.equal(agmWho(w, '777').canPost, true);                      // not in the contracts sheet
+  assert.equal(agmWho(w, '444').canPost, true);                      // in MMS, no contract
+  addContract(w, ['RSC4', 'Some Staff', 'Buggin Out']); w.store.clear();
+  assert.equal(agmWho(w, '444').canPost, true);                      // contracts say Buggin Out, role says Art Club
+  assert.deepEqual(chkRows(w), ['777|Art Club|(none)|not-in-contracts', '444|Art Club|Buggin Out|other-franchise']);   // a repeat sighting updates the row
+  agmWho(w, '777'); agmWho(w, '777');
+  assert.equal(chkRows(w).length, 2);                                // the same person is not listed again
+  w.store.clear(); agmWho(w, '777');
+  assert.equal(chkRows(w).length, 2);                                // after the cache expires: last seen is updated, no new row
+  const ok = agmWorld(); addContract(ok, ['RSC4', 'Some Staff', 'Art Club']);
+  assert.equal(agmWho(ok, '444').canPost, true);
+  assert.equal(chkRows(ok), null);                                   // a match is never reported
+});
+
+test('AGM check, enforce: a role without a matching contract cannot post and is told why; matches, GMs and the manual list are fine', () => {
+  const w = agmWorld(); w.props.AGM_CHECK = 'enforce';
+  const none = agmWho(w, '777');
+  assert.equal(none.canPost, false); assert.match(none.why, /not found in the contracts sheet.*Manual AGMs/);
+  const nocon = agmWho(w, '444');
+  assert.equal(nocon.canPost, false); assert.match(nocon.why, /no contract for you on Art Club/);
+  addContract(w, ['RSC4', 'Some Staff', 'Buggin Out']); w.store.clear();
+  const other = agmWho(w, '444');
+  assert.equal(other.canPost, false); assert.match(other.why, /has you on Buggin Out, not Art Club/);
+  assert.equal(agmWho(w, '444', 'ROLE_BUG').canPost, true);          // same person, the franchise they really are on
+  addContract(w, ['RSC4', 'Some Staff', 'Art Club']); w.store.clear();
+  const both = agmWho(w, '444');
+  assert.equal(both.canPost, true); assert.equal(both.gm, 'Alpha');  // a contract on the role's franchise is enough
+  assert.equal(w.api.resolveWho_('111', []).how, 'gm');              // GMs are not affected
+  const LONG = '777777777777777777';
+  assert.equal(agmWho(w, LONG).canPost, false);                      // role only, no contract: blocked
+  agmCall(w, { action: 'agmadd', agmId: LONG, franchise: 'Art Club' });   // listed by an Admin: no contract needed
+  assert.equal(w.api.resolveWho_(LONG, []).canPost, true);
+  assert.equal(agmWho(w, LONG).how, 'agm');
+});
+
+test('AGM check: off does nothing; enforce with an unreadable contracts sheet says so instead of guessing', () => {
+  const off = agmWorld(); off.props.AGM_CHECK = 'off';
+  assert.equal(agmWho(off, '777').canPost, true); assert.equal(chkRows(off), null);
+  const enf = world({ noContractsLink: true });
+  vm.runInContext('setupTabs()', enf.ctx);
+  enf.book.getSheetByName('Franchise Roles').cells[1] = ['Art Club', 'ROLE_ART'];
+  enf.props.AGM_CHECK = 'enforce';
+  const who = enf.api.resolveWho_('777', [enf.AGM, 'ROLE_ART']);
+  assert.equal(who.canPost, false); assert.match(who.why, /could not read the contracts sheet/);
+  enf.props.AGM_CHECK = 'report';
+  assert.equal(enf.api.resolveWho_('777', [enf.AGM, 'ROLE_ART']).canPost, true);
+  assert.equal(chkRows(enf), null);                                  // an unreadable sheet is not a mismatch
+});

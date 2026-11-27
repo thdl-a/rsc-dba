@@ -313,3 +313,14 @@ Nov 27, 2026 - Maintenance mode, backups and restore (Admin tab)
 - Run cleanup now (with "Run anyway" if the safety stop trips).
 - Fix: replies to Admin actions (AGM list, backups) are no longer shared through the board-data cache.
 - Needs the Apps Script update (Code.gs) to be deployed.
+
+=====================================================================
+Nov 27, 2026 - Sign-in lasts 1 day; Assistant GMs checked against contracts; maintenance owners
+=====================================================================
+- Sign-in now lasts 24 hours (was 14 days) so a removed Discord role stops working within a day. Re-login is
+  silent for people who already approved the app. Lineups keeps 14 days (its own setting).
+- Role-based Assistant GMs are checked against the contracts sheet (Discord ID -> RSC ID -> a Contracts row on
+  the same franchise). Script Property AGM_CHECK: report (default, nobody blocked, mismatches listed on the
+  "AGM Check" tab), enforce, or off. Manual AGMs are not checked.
+- Script Property MAINT_OWNERS limits who can switch maintenance mode or restore a backup. Other Admins can
+  still see the site, back up and run the cleanup.

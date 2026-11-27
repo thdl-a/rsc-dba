@@ -701,7 +701,7 @@ function renderAD(){
 
 
 // Maintenance mode and backups (Admin tab). The server keeps the flag and the backups; this only shows and asks.
-var mt = {loaded:false, loading:false, busy:false, on:false, by:'', at:'', backups:[], sel:'', ask:'', restoreArm:false, msg:'', prune:null};
+var mt = {owner:true, loaded:false, loading:false, busy:false, on:false, by:'', at:'', backups:[], sel:'', ask:'', restoreArm:false, msg:'', prune:null};
 var demoMt = {on:false, backups:[]};
 function mtCall(body, onOk){
   mt.busy = true; render();
@@ -709,6 +709,7 @@ function mtCall(body, onOk){
     mt.busy = false; mt.loading = false;
     if (o.postError) mt.msg = o.postError;
     else {
+      if ('maintOwner' in o) mt.owner = !!o.maintOwner;
       if (o.maint) { mt.on = !!o.maint.on; mt.by = o.maint.by||''; mt.at = o.maint.at||''; }
       mt.backups = o.backups || mt.backups; mt.loaded = true;
       if (mt.backups.every(function(b){ return b.name!==mt.sel; })) mt.sel = mt.backups.length ? mt.backups[0].name : '';
@@ -743,7 +744,8 @@ function mtSection(){
   if (!mt.loaded && !mt.loading) setTimeout(loadMt, 0);
   var h = '<h4 style="margin-top:22px">Maintenance mode</h4>'+
     '<div class="note">Takes the site offline for everyone except Admins, so updates can be pushed. Nothing is deleted, and saves are paused. A backup is taken when it goes on.</div>'+
-    '<div class="controls" style="margin-top:8px"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mtBox"'+(mt.on?' checked':'')+(mt.busy||!mt.loaded?' disabled':'')+'><span>Maintenance mode is <b>'+(mt.on?'ON':'off')+'</b>'+(mt.on&&mt.by?' (since '+esc(mt.at)+', by '+esc(mt.by)+')':'')+'</span></label></div>';
+    (mt.owner ? '' : '<div class="note">Only the maintenance owner can switch maintenance mode or restore a backup. Other Admins can still back up, run the cleanup, and see the site.</div>')+
+    '<div class="controls" style="margin-top:8px"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mtBox"'+(mt.on?' checked':'')+(mt.busy||!mt.loaded||!mt.owner?' disabled':'')+'><span>Maintenance mode is <b>'+(mt.on?'ON':'off')+'</b>'+(mt.on&&mt.by?' (since '+esc(mt.at)+', by '+esc(mt.by)+')':'')+'</span></label></div>';
   if (mt.ask) {
     h += '<div class="banner warn" style="margin-top:8px">'+(mt.ask==='on' ?
         '<b>Switch maintenance ON?</b> Everyone except Admins will see a “back soon” page and nobody can save. A backup is taken first.' :
@@ -757,9 +759,9 @@ function mtSection(){
     h += '<div class="controls" style="margin-top:8px"><label>Backup<select id="mtSel">'+opts(mt.backups.map(function(b){
         return [b.name, b.at+' · '+b.reason+' · '+b.posts+' post'+(b.posts===1?'':'s')+', '+b.notes+' note'+(b.notes===1?'':'s')+', '+b.agms+' AGM'+(b.agms===1?'':'s')+(b.by?' · '+b.by:'')];
       }), mt.sel)+'</select></label>'+
-      '<button data-act="mtrestore"'+(mt.on&&!mt.busy?'':' disabled')+'>'+(mt.restoreArm?'Click again to restore':'Restore')+'</button></div>'+
-      (mt.on ? '<div class="note">Restoring replaces the live Trade Board, Notes and manual Assistant GMs with this backup. A backup of the current data is taken first.</div>' :
-               '<div class="note">Switch maintenance on to restore.</div>');
+      '<button data-act="mtrestore"'+(mt.on&&!mt.busy&&mt.owner?'':' disabled')+'>'+(mt.restoreArm?'Click again to restore':'Restore')+'</button></div>'+
+      (mt.on && mt.owner ? '<div class="note">Restoring replaces the live Trade Board, Notes and manual Assistant GMs with this backup. A backup of the current data is taken first.</div>' :
+               (mt.owner ? '<div class="note">Switch maintenance on to restore.</div>' : ''));
   } else if (mt.loaded) h += '<div class="note">No backups yet.</div>';
   h += '<div class="controls" style="margin-top:12px"><button data-act="mtprune"'+(mt.busy?' disabled':'')+'>Run cleanup now</button>'+
     (mt.prune && /sheet problem/.test(mt.prune.aborted||'') ? '<button data-act="mtpruneforce"'+(mt.busy?' disabled':'')+'>Run anyway (skip the safety stop)</button>' : '')+'</div>'+

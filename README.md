@@ -25,7 +25,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
    - Not a member (404): no access.
    - Member: access only with at least one role listed in `MGMT_ROLE_IDS`.
    The Discord token is revoked right after this check.
-4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username and an expiry 14 days out. Nothing is stored on the server. Roles are checked again at the next sign-in, so a removed role takes effect within 14 days at most.
+4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username and an expiry 1 day out (`sessionDays` in the `APP` block of `worker.js`; Lineups keeps 14). Roles are read again at each sign-in, so a removed role stops working within a day; the re-login is silent for people who already approved the app. Nothing is stored on the server. Roles are checked again at the next sign-in, so a removed role takes effect within a day at most (Lineups: 14 days).
 5. Apps Script answers only when the Worker's shared key (`GAS_SECRET`) matches. A direct call to the `/exec` link without the key returns `{"error":"unauthorized"}`. The one public call is `?action=season`, which Lineups & Tryouts uses for its header.
 6. Trade Board saves record the poster's Discord username in column H of the Trade Board tab. **Clear** and editing any GM's Notes need the Admin Discord role (`ADMIN_ROLE_ID` in `Code.gs`), checked on the server; Clear also asks for a second click. The old `ADMIN_PIN` script property is no longer used and can be deleted.
 
@@ -60,6 +60,12 @@ The Worker adds the Discord id and roles to every save, so the browser cannot cl
 
 A post is the GM's own statement of what they want, so when a pick changes hands (the draft layout updates) the old owner's post for it is removed, about every 15 minutes (from the every-minute `warmCache` trigger, no extra setup). LTA / LTU / LTD go when the GM no longer owns a tradable (non-keeper) pick in that tier and round (and that pick number if the post names one). LTF goes only when it names a pick number the GM now owns; a round-only LTF stays. The new owner does not inherit the post. Never touched: Admin test rows, posts for a tier or GM the picks do not know, Notes. Safeguards: Picks Data is read twice 5 s apart and both reads must match; it skips when the sheet shows errors or is loading, when there are under 90% of the last good run's picks (`PRUNE_PICKS` Script Property), or when it would remove more than half the posts (and more than 10). Run `previewPrune` in the Apps Script editor to see what would go without deleting anything.
 
+## Assistant GMs are checked against the contracts sheet
+
+A role-based Assistant GM (Assistant GM role + a franchise role on the `Franchise Roles` tab) must also be on that franchise in the contracts sheet: their Discord ID maps (MMS tab) to an RSC ID that has a row on the Contracts tab for the same franchise. A franchise role left over after someone moved or left then stops working. GMs are already resolved from the contracts sheet, and AGMs who are not signed yet are added by an Admin on the Admin tab (Manual AGMs), which is not checked against the contracts.
+
+Script Property `AGM_CHECK` sets the mode: `report` (the default: nobody is blocked; each mismatch is listed on the `AGM Check` tab with the Discord ID, the role franchise and what the contracts sheet says), `enforce` (mismatches cannot post and see why), or `off`. Roll out by leaving it on `report` for a few days, deal with the listed people (sign them, add them as Manual AGMs, or have staff fix their roles), then set `enforce`. Apps Script cannot list who holds a Discord role, which is why the list fills as people use the site.
+
 ## Admin tab, maintenance mode and backups
 
 The **Admin** tab (Admin role only) holds three things, plus the Trade Board tools (Clear, edit anyone's Notes, Test mode).
@@ -67,6 +73,7 @@ The **Admin** tab (Admin role only) holds three things, plus the Trade Board too
 - **Assistant GMs added manually:** a Discord ID plus a franchise (at most 2 per franchise). That person can post and edit Notes for the franchise's GM without the Discord roles. Stored on the `Manual AGMs` sheet tab; only the Admin role can change it (checked in Apps Script).
 - **Maintenance mode:** a checkbox with a confirmation. While on, everyone except Admins gets a "back soon" page (the Worker asks Apps Script for the flag, remembered 10 s; if it cannot be read the site stays up) and Apps Script refuses every Trade Board save. Nothing is deleted. Switching it **off** first removes posts for picks that were traded away meanwhile (see above), then opens the site. If the cleanup's safety stop trips, the Admin tab says so and offers "Run anyway".
 - **Backups:** hidden `Backup <date time>` tabs holding the Trade Board posts, Notes and manual AGMs. The newest 5 are kept. One is taken when maintenance goes on, before Clear, before every restore, and on demand. **Restore** only works while maintenance is on, takes an undo backup first, and runs the cleanup right after.
+- **Maintenance owners:** Script Property `MAINT_OWNERS` (Discord ids, comma separated) limits who can switch maintenance on or off and restore a backup. Empty = every Admin. Other Admins can still see the site during maintenance, take backups and run the cleanup.
 - The flag is the Script Property `MAINT`. If the site is ever stuck in maintenance and the Admin tab is not reachable, delete that property in Apps Script (Project Settings > Script Properties).
 - Only the DBA turns this on (`maintenance: true` in the `APP` block of `worker.js`); Lineups has it off.
 

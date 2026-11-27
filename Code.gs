@@ -551,7 +551,17 @@ function resolveWho_(id, roles) {
         const g = gms.filter(function (x) { return norm_(x[0]) === norm_(hits[0][2]); })[0];
         if (g) { gm = g[0]; franchise = g[3] || franchise; }
       }
-      if (gm) return win(gm, franchise, 'agm');
+      if (gm) {
+        const mode = agmCheckMode_();
+        if (mode !== 'off') {
+          const chk = agmContractsCheck_(id, franchise);
+          if (!chk.ok) {
+            if (mode === 'enforce') { out.why = chk.text; return out; }
+            if (chk.why !== 'sheet') noteAgmMismatch_(id, franchise, chk);   // report mode: nobody is blocked
+          }
+        }
+        return win(gm, franchise, 'agm');
+      }
       out.why = 'Your franchise role is for "' + hits[0][0] + '", which has no GM on the Draft Board. Ask an Admin to check the Franchise Roles tab.';
     } else if (hits.length > 1) {
       out.why = 'You have more than one franchise role (' + hits.map(function (r) { return r[0]; }).join(', ') + '), so we cannot tell which GM you assist.';
@@ -566,6 +576,86 @@ function resolveWho_(id, roles) {
       : 'You can view the Trade Board. Only GMs and Assistant GMs can post.';
   }
   return out;
+}
+
+// ---- Assistant GM role vs the contracts sheet ------------------------------------------------------
+// A role-based AGM (Assistant GM role + franchise role) is checked against the contracts sheet: the Discord ID must
+// map (MMS) to an RSC ID that has a Contracts row on that same franchise. A leftover franchise role after someone
+// moved or left then no longer grants access. AGMs who are not signed yet are added on the Admin tab (Manual AGMs).
+// Script Property AGM_CHECK: 'report' (default: nobody is blocked; mismatches are listed on the "AGM Check" tab),
+// 'enforce' (mismatches cannot post), 'off'.
+const TAB_AGMCHK = 'AGM Check';
+function agmCheckMode_() {
+  const v = String(PropertiesService.getScriptProperties().getProperty('AGM_CHECK') || '').trim().toLowerCase();
+  return v === 'enforce' ? 'enforce' : (v === 'off' ? 'off' : 'report');
+}
+
+// Franchises the contracts sheet has this Discord ID on: {found:[...], inMms:bool} or {why:'sheet'}. Cached 10 minutes.
+function contractsFranchisesOf_(id) {
+  const cache = CacheService.getScriptCache(), key = 'agmc_' + id;
+  const hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) { /* re-read */ } }
+  let out;
+  try {
+    const ss = contractsBook_();
+    const rows = function (name, cols) {
+      const s = ss.getSheetByName(name);
+      if (!s) throw new Error('The contracts sheet has no "' + name + '" tab.');
+      return s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, cols).getDisplayValues();
+    };
+    const rsc = {};
+    rows(TAB_MMS, 3).forEach(function (r) { if (String(r[2]).trim() === id) rsc[String(r[0]).trim()] = true; });
+    const found = [];
+    if (Object.keys(rsc).length) rows(TAB_CONTRACTS, 3).forEach(function (r) {
+      const f = String(r[2]).trim();
+      if (rsc[String(r[0]).trim()] && f && found.indexOf(f) < 0) found.push(f);
+    });
+    out = { found: found, inMms: Object.keys(rsc).length > 0 };
+  } catch (e) { return { why: 'sheet' }; }
+  cache.put(key, JSON.stringify(out), 600);
+  return out;
+}
+
+// {ok} or {ok:false, why, text, found}. why: 'sheet' (could not read), 'not-in-contracts', 'no-contract', 'other-franchise'.
+function agmContractsCheck_(id, franchise) {
+  const c = contractsFranchisesOf_(id);
+  if (c.why) return { ok: false, why: 'sheet', text: 'We could not read the contracts sheet right now to confirm your franchise. Try again in a minute.', found: [] };
+  if (c.found.some(function (f) { return norm_(f) === norm_(franchise); })) return { ok: true };
+  if (!c.inMms) return { ok: false, why: 'not-in-contracts', found: [], text: 'Your Discord ID was not found in the contracts sheet, so your Assistant GM role could not be confirmed. If you were just added, ask an Admin to add you on the Admin tab (Manual AGMs).' };
+  if (!c.found.length) return { ok: false, why: 'no-contract', found: [], text: 'The contracts sheet has no contract for you on ' + franchise + ', so your Assistant GM role could not be confirmed. If you were just added, ask an Admin to add you on the Admin tab (Manual AGMs).' };
+  return { ok: false, why: 'other-franchise', found: c.found, text: 'The contracts sheet has you on ' + c.found.join(', ') + ', not ' + franchise + '. If that is wrong, ask an Admin.' };
+}
+
+// Report mode: remember each mismatch once per 6 hours on the "AGM Check" tab (Discord ID | role franchise | contracts
+// franchise(s) | why | first seen | last seen). Never throws, never blocks.
+function noteAgmMismatch_(id, franchise, chk) {
+  try {
+    const cache = CacheService.getScriptCache(), key = 'agmr_' + id + '_' + norm_(franchise);
+    if (cache.get(key)) return;
+    cache.put(key, '1', 21600);
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(3000)) return;
+    try {
+      const ss = SpreadsheetApp.openById(sheetId_());
+      let sh = ss.getSheetByName(TAB_AGMCHK);
+      if (!sh) {
+        sh = ss.insertSheet(TAB_AGMCHK);
+        sh.getRange(1, 1, 1, 6).setValues([['Discord ID', 'Franchise (Discord role)', 'Contracts sheet says', 'Why', 'First seen', 'Last seen']]);
+        sh.setFrozenRows(1);
+      }
+      const now = utcStamp_(), last = sh.getLastRow();
+      const rows = last > 1 ? sh.getRange(2, 1, last - 1, 6).getDisplayValues() : [];
+      let at = 0;
+      rows.forEach(function (r, i) { if (!at && r[0].trim() === id && norm_(r[1]) === norm_(franchise)) at = i + 2; });
+      if (at) { sh.getRange(at, 3, 1, 2).setValues([[chk.found.join(', ') || '(none)', chk.why]]); sh.getRange(at, 6).setValue(now); return; }
+      const row = last + 1;
+      if (sh.getMaxRows() < row) sh.insertRowsAfter(sh.getMaxRows(), row - sh.getMaxRows());
+      sh.getRange(row, 1).setNumberFormat('@');
+      sh.getRange(row, 1, 1, 6).setValues([[id, franchise, chk.found.join(', ') || '(none)', chk.why, now, now]]);
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (e) { /* a report problem must never affect anyone's access */ }
 }
 
 // Rows of the Franchise Roles tab: [franchise, role id, backup GM name or ''].
@@ -958,10 +1048,15 @@ function maintAction_(b) {
   if (!resolveWho_(b.discordId, b.roles).admin) return fail('This is for Admins only.');
   const ss = SpreadsheetApp.openById(sheetId_());
   const by = String(b.postedBy || '').slice(0, 100);
+  // Switching maintenance on or off, and restoring, are limited to the people in Script Property MAINT_OWNERS
+  // (Discord ids, comma separated). Empty = every Admin. Other Admins can still see the site and take backups.
+  const owners = String(PropertiesService.getScriptProperties().getProperty('MAINT_OWNERS') || '').split(/[\s,]+/).filter(Boolean);
+  const isOwner = !owners.length || owners.indexOf(String(b.discordId || '').trim()) >= 0;
   const state = function (extra) {
     const m = maintState_();
-    return JSON.stringify(Object.assign({ maint: { on: m.on, by: m.by, at: m.at }, backups: listBackups_(ss) }, extra || {}));
+    return JSON.stringify(Object.assign({ maint: { on: m.on, by: m.by, at: m.at }, maintOwner: isOwner, backups: listBackups_(ss) }, extra || {}));
   };
+  if ((b.action === 'maintset' || b.action === 'restore') && !isOwner) return fail('Only the maintenance owner can switch maintenance mode or restore a backup.');
   if (b.action === 'adminstate') return state();
 
   const lock = LockService.getScriptLock();
