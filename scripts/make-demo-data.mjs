@@ -122,9 +122,6 @@ franchises.forEach((f, i) => {
   }
 });
 
-// Free agents: no GM, no team
-for (let k = 0; k < 6; k++) players.push([tag(), '', '', pick(tierNames), 'DEMO' + String(players.length + 1).padStart(4, '0')]);
-
 const data = {
   v: 1,
   builtAt: Date.UTC(2026, 10, 26, 18, 0, 0), // the page shows the load time in demo mode

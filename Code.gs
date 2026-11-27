@@ -673,7 +673,7 @@ function build_() {
   // Players with their team: [player, GM, team, tier, RSC ID] (player trades in Trade Check)
   let players = [], playersError = '';
   try { players = readPlayers_(gms); } catch (e) { playersError = String(e && e.message || e).slice(0, 200); }   // optional; never break the data read
-  if (!playersError && !players.length) playersError = 'No rostered or free-agent players were found.';
+  if (!playersError && !players.length) playersError = 'No rostered players matched a Draft Board GM.';
 
   // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = readPosts_(ss);
@@ -698,10 +698,10 @@ function build_() {
   };
 }
 
-// Rostered and free-agent players from the contracts sheet (the link in Import!B2): [player, GM ('' = none), team, tier, RSC ID].
+// Rostered players from the contracts sheet (the link in Import!B2): [player, GM, team, tier, RSC ID].
 // Contracts columns: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier. The GM is found through the
 // Franchises tab (franchise -> GM name), else by the franchise name on the Draft Board.
-const PLAYER_STATUSES = ['Rostered', 'Free Agent'];
+const PLAYER_STATUSES = ['Rostered'];
 function readPlayers_(gms) {
   const ss = contractsBook_();
   const rows = function (name, cols) {
@@ -720,7 +720,8 @@ function readPlayers_(gms) {
     const name = String(r[1]).trim(), status = String(r[6]).trim();
     if (!name || PLAYER_STATUSES.indexOf(status) < 0) return;
     const g = byFr(r[2]);
-    const gm = gmOfFranchise[norm_(r[2])] || (g ? g[0] : '');   // '' for free agents
+    const gm = gmOfFranchise[norm_(r[2])] || (g ? g[0] : '');
+    if (!gm) return;                                            // not on a Draft Board GM's franchise
     out.push([name, gm, String(r[3]).trim(), String(r[9]).trim(), String(r[0]).trim()]);
   });
   return out;
