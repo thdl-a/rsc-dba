@@ -245,3 +245,13 @@ Nov 27, 2026 - Trade Check summary wording
 - The Discord trade summary now reads "Hawkish's S28 1st Round Rival" for every pick (the sender,
   the pick's season, the round, the tier). Future picks use the next season ("dyl's S29 2nd Round Rival").
   Pick numbers are no longer in the summary.
+
+=====================================================================
+Nov 27, 2026 - Player trades in Trade Check
+=====================================================================
+- Trade Check has "+ Add player" on each side: type a player from that GM's roster (rostered players on the
+  contracts sheet), pick the destination team (the other GM's teams; the same-tier team is filled in when there is one).
+- The Discord summary reads "<player> to <team>" under the GM who receives. In the box it shows the player's name;
+  when you press Copy it asks the server for the player's Discord id and copies "<@id> to <team>" so Discord pings them.
+  The Discord ids are never part of the board data; they are looked up only on Copy (Apps Script action 'mentions').
+- Data: getData() now has "players": [player, GM, team, tier, RSC ID]. Needs the Contracts tab columns A, B, C, D, G, J.

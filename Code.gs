@@ -96,8 +96,29 @@ function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (x) {}
   if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
+  if (body.action === 'mentions') {
+    try { return json_(JSON.stringify({ mentions: mentionsFor_(body.ids) })); }
+    catch (x) { return json_(JSON.stringify({ postError: 'Could not read the contracts sheet right now.' })); }
+  }
   return json_(savePost_(body));
 }
+// Discord mentions for the Trade Check summary: {action:'mentions', ids:[RSC ID, ...]} -> {mentions:{rscId: discordId}}.
+// The Discord ids stay on the server (contracts sheet, MMS tab) and only go to the page when someone copies a
+// summary; they are never part of the cached board data.
+function mentionsFor_(ids) {
+  const want = {};
+  (Array.isArray(ids) ? ids : []).slice(0, 60).forEach(function (x) { const k = String(x || '').trim(); if (k) want[k] = true; });
+  const out = {};
+  const ss = contractsBook_();
+  const s = ss.getSheetByName(TAB_MMS);
+  if (!s) throw new Error('The contracts sheet has no "' + TAB_MMS + '" tab.');
+  if (s.getLastRow() >= 2) s.getRange(2, 1, s.getLastRow() - 1, 3).getDisplayValues().forEach(function (r) {
+    const k = String(r[0]).trim(), d = String(r[2]).trim();
+    if (want[k] && /^\d{15,25}$/.test(d)) out[k] = d;
+  });
+  return out;
+}
+
 
 function json_(text) {
   return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
@@ -649,6 +670,10 @@ function build_() {
 
   const season = readSeason_(ss);
 
+  // Rostered players with their team: [player, GM, team, tier, RSC ID] (player trades in Trade Check)
+  let players = [];
+  try { players = readPlayers_(gms); } catch (e) { /* optional; never break the data read */ }
+
   // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = readPosts_(ss);
 
@@ -666,8 +691,36 @@ function build_() {
     colors: TIER_COLORS,
     errorCells: errorCells,
     posts: posts,
-    notes: notes
+    notes: notes,
+    players: players
   };
+}
+
+// Rostered players from the contracts sheet (the link in Import!B2): [player, GM, team, tier, RSC ID].
+// Contracts columns: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier. The GM is found through the
+// Franchises tab (franchise -> GM name), else by the franchise name on the Draft Board.
+function readPlayers_(gms) {
+  const ss = contractsBook_();
+  const rows = function (name, cols) {
+    const s = ss.getSheetByName(name);
+    if (!s) throw new Error('The contracts sheet has no "' + name + '" tab.');
+    return s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, cols).getDisplayValues();
+  };
+  const byFr = function (f) { return gms.filter(function (x) { return norm_(x[3]) === norm_(f); })[0]; };
+  const gmOfFranchise = {};
+  rows(TAB_FRANCHISES, 2).forEach(function (r) {
+    const g = byFr(r[0]) || gms.filter(function (x) { return norm_(x[0]) === norm_(r[1]); })[0];
+    if (norm_(r[0]) && g) gmOfFranchise[norm_(r[0])] = g[0];
+  });
+  const out = [];
+  rows(TAB_CONTRACTS, 10).forEach(function (r) {
+    const name = String(r[1]).trim(), team = String(r[3]).trim();
+    if (!name || !team || String(r[6]).trim() !== 'Rostered') return;
+    const g = byFr(r[2]);
+    const gm = gmOfFranchise[norm_(r[2])] || (g ? g[0] : '');
+    if (gm) out.push([name, gm, team, String(r[9]).trim(), String(r[0]).trim()]);
+  });
+  return out;
 }
 
 // The Trade Board postings as [gm, type, tier, round, pick, toRound, toPick] rows.

@@ -439,3 +439,42 @@ test('Clear removes the Notes too: one GM, or everyone', () => {
   assert.deepEqual(all.notes, {}); assert.equal(all.posts.length, 0);
   assert.equal(w.book.getSheetByName('Trade Notes').cells[0][0], 'GM');   // header kept
 });
+
+// ---- player trades in Trade Check ----------------------------------------------------------
+function withPlayers(w) {
+  const row = (id, name, fr, team, status, tier) => [id, name, fr, team, '1500', '1500', status, '', '', tier];
+  const sh = w.contractsBook.getSheetByName('Contracts');
+  w.contractsBook.sheets[w.contractsBook.sheets.indexOf(sh)] = new FakeSheet('Contracts', [
+    ['RSC ID', 'Player Name', 'Franchise', 'Team', 'Base', 'Eff', 'Status', '', '', 'Tier'],
+    row('RSC1', 'Alpha', 'Art Club', 'Artists', 'GM (Unsigned)', 'Rival'),
+    row('RSC7', '@MV | Cam', 'Art Club', 'Nighthawks', 'Rostered', 'Master'),
+    row('RSC8', 'Free Guy', 'Art Club', 'Artists', 'Free Agent', 'Rival'),
+    row('RSC9', 'Court Jester', "The King's Court", 'Jesters', 'Rostered', 'Rival'),
+    row('RSC10', 'Lost Soul', 'Gone Franchise', 'Ghosts', 'Rostered', 'Rival')
+  ]);
+}
+
+test('getData lists rostered players with their Draft Board GM, team, tier and RSC ID (no Discord ids)', () => {
+  const w = world(); withPlayers(w);
+  const raw = w.api.getData(false);
+  const d = JSON.parse(raw);
+  assert.deepEqual(d.players, [['@MV | Cam', 'Alpha', 'Nighthawks', 'Master', 'RSC7'], ['Court Jester', 'ArcFives', 'Jesters', 'Rival', 'RSC9']]);
+  assert.ok(!/111|222|333/.test(JSON.stringify(d.players)));
+});
+
+test('getData still works when the contracts sheet cannot be read for players', () => {
+  const w = world();                      // fake Contracts tab has only 3 columns
+  assert.deepEqual(JSON.parse(w.api.getData(false)).players, []);
+});
+
+test('mentions: RSC ids -> Discord ids from the MMS tab, only when asked, junk ignored', () => {
+  const w = world();
+  const mms = w.contractsBook.getSheetByName('MMS').cells;
+  mms[1][2] = '111111111111111111'; mms[3][2] = '333333333333333333';
+  const out = (body, key = 'gas-key') => JSON.parse(w.api.doPost({ parameter: { key }, postData: { contents: JSON.stringify(body) } }).text);
+  assert.deepEqual(out({ action: 'mentions', ids: ['RSC1', 'RSC3', 'NOPE', ''] }).mentions, { RSC1: '111111111111111111', RSC3: '333333333333333333' });
+  assert.deepEqual(out({ action: 'mentions', ids: 'x' }).mentions, {});
+  assert.equal(out({ action: 'mentions', ids: ['RSC1'] }, 'wrong').error, 'unauthorized');
+  w.contractsBook.getSheetByName('MMS').cells[1][2] = '1.0001E+17';           // a damaged id is never returned
+  assert.deepEqual(out({ action: 'mentions', ids: ['RSC1'] }).mentions, {});
+});

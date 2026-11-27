@@ -56,6 +56,10 @@ The Worker adds the Discord id and roles to every save, so the browser cannot cl
 
 **Setup (once, after pasting `Code.gs`).** Run `setupTabs` in the Apps Script editor. It creates **Franchise Roles** (the 28 franchise roles as of S27), **Trade Notes**, and grows the Trade Board tab to 1000 rows with a **Posted by** column. It never overwrites. Then run `testRead`: it reports the roles tab, the contracts sheet, and any franchise that is missing a role (for example after a rename). The tab can still be called "Trade Block".
 
+## Trade Check: players
+
+Each side has **+ Add player**: type a name from that GM's roster (Rostered players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier), then pick the destination team. The summary line is `Player to Team`. The box shows the name; **Copy** swaps it for `<@discord id>` so Discord pings the player. Discord ids come from the `MMS` tab on request (Apps Script action `mentions`) and are never in the cached board data.
+
 ## Demo mode
 
 `/demo` serves the same page. The page sees `/demo` in its path and switches to demo mode:

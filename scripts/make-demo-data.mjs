@@ -109,6 +109,19 @@ for (let i = 0; i + 1 < posters.length && i < 6; i += 2) {
   add([a, 'LTF', pb[0], pb[1], '', '', '']);
 }
 
+// Rostered players for Trade Check: [player, GM, team, tier, RSC ID]. Each franchise has teams in three tiers.
+const players = [];
+franchises.forEach((f, i) => {
+  const start = Math.floor(rand() * (tierNames.length - 2));
+  for (let k = 0; k < 3; k++) {
+    const tier = tierNames[start + k], team = f.fr.split(' ')[1] + ' ' + tier;
+    for (let j = 0; j < 3; j++) {
+      const name = i === 0 && k === 0 && j === 0 ? '@Demo | Rook \u{1F3C6}' : tag();
+      players.push([name, f.gm, team, tier, 'DEMO' + String(players.length + 1).padStart(4, '0')]);
+    }
+  }
+});
+
 const data = {
   v: 1,
   builtAt: Date.UTC(2026, 10, 26, 18, 0, 0), // the page shows the load time in demo mode
@@ -119,6 +132,7 @@ const data = {
   colors: COLORS,
   errorCells: 0,
   posts,
+  players,
   // Notes per GM (anything that is not a trade line)
   notes: {
     [gms[0][0]]: 'Open to player trades too.\nFlexible on rounds for a Challenger 1st.',
