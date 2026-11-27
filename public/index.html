@@ -157,7 +157,8 @@ tr.m-me td{background:#e3eefc}
 // Demo mode (/demo): sample data from demo-data.json; Trade Block changes stay in this browser.
 var DEMO = /^\/demo(\/|$)/.test(location.pathname);
 var STATE_KEY = DEMO ? 'rscdb_demo' : 'rscdb';
-var API_URL = 'https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9yhMGfrt48XIa_IlapHrd_8kTC5KL-AE8xLMZpHzSblf/exec';
+// Data goes through the Worker on this site (it adds the Apps Script key and checks the sign-in).
+var API_DATA = '/api/data', API_POST = '/api/post';
 
 // ---------- state ----------
 var TABS = [
@@ -252,7 +253,11 @@ function load(force){
   var ok = function(json){
     loading = false; lastLoad = Date.now();
     $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
-    try { D = index(JSON.parse(json)); } catch(e) { fail(e); return; }
+    try {
+      var raw = JSON.parse(json);
+      if (raw.error) throw new Error(raw.message || raw.error);
+      D = index(raw);
+    } catch(e) { fail(e); return; }
     remember(json);
     fixState(); renderHeader(); renderTabs(); render();
   };
@@ -261,16 +266,22 @@ function load(force){
     $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
     fail(err);
   };
-  if (DEMO) {
-    demoLoad().then(ok, bad);
-  } else if (typeof google !== 'undefined' && google.script && google.script.run) {
-    google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getData(!!force);
-  } else {
-    fetch(API_URL + '?action=data' + (force ? '&force=1' : ''))
-      .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
-      .then(ok, bad);
-  }
+  if (DEMO) demoLoad().then(ok, bad);
+  else fetch(API_DATA + (force ? '?force=1' : ''), {cache:'no-store'}).then(apiText).then(ok, bad);
 }
+// Reads a reply from /api/*. 401 = the sign-in expired; other errors carry a JSON message.
+function apiText(r){
+  return r.text().then(function(t){
+    if (r.status===401) { var e = new Error('Your sign-in has expired.'); e.auth = true; throw e; }
+    if (!r.ok) {
+      var m = '';
+      try { var o = JSON.parse(t); if (o.postError) return t; m = o.message || o.error || ''; } catch(x) {}
+      throw new Error(m || 'HTTP '+r.status);
+    }
+    return t;
+  });
+}
+function signInLink(){ return '<a href="/auth/login?next='+encodeURIComponent(location.pathname+location.search+location.hash)+'">Sign in again</a>'; }
 // keep the last good data in this browser so the next visit shows it instantly
 var DATA_KEY = DEMO ? 'rscdb_demo_data' : 'rscdb_data';
 function remember(json){ try { localStorage.setItem(DATA_KEY, json); } catch(e) {} }
@@ -317,6 +328,11 @@ function demoSave(b){
 
 function fail(err){
   var msg = esc(err && err.message || err);
+  if (err && err.auth) {
+    var h = '<div class="banner bad">Your sign-in has expired. '+signInLink()+'.</div>';
+    if (!D) $('view').innerHTML = h; else { $('checks').className=''; $('checks').innerHTML = h; }
+    return;
+  }
   if (!D) $('view').innerHTML = '<div class="banner bad">Could not load the draft board: '+msg+'. Try Refresh in a minute.</div>';
   else { $('checks').className=''; $('checks').innerHTML = '<div class="banner bad">Refresh failed: '+msg+'. Showing data from '+timeStr(D.builtAt)+'.</div>'; }
 }
@@ -607,15 +623,8 @@ function tbNext(){
     tbBusy = false; render(); done();
   };
   var bad = function(err){ reject('Save failed: '+(err && err.message || err)); };
-  if (DEMO) {
-    setTimeout(function(){ ok(demoSave(body)); }, 150);
-  } else if (typeof google !== 'undefined' && google.script && google.script.run) {
-    google.script.run.withSuccessHandler(ok).withFailureHandler(bad).savePost(JSON.stringify(body));
-  } else {
-    fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)})
-      .then(function(res){ if (!res.ok) throw new Error('HTTP '+res.status); return res.text(); })
-      .then(ok, bad);
-  }
+  if (DEMO) setTimeout(function(){ ok(demoSave(body)); }, 150);
+  else fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(apiText).then(ok, bad);
 }
 
 // ---------- Pick Finder ----------

@@ -1,12 +1,20 @@
 /**
- * RSC Draft Board – public web app
- * Reads the Draft Board Analyzer sheet (hidden data tabs) and serves it to a
- * browser page. All views and Trade Check run in the visitor's browser, so no
- * visitor affects anyone else. The one exception is the Trade Block: GMs post
+ * RSC Draft Board – data endpoint for https://dba.rscna.workers.dev
+ * Reads the Draft Board Analyzer sheet (hidden data tabs) and returns JSON to the
+ * Cloudflare Worker, which handles Discord sign-in and serves the page. All views and
+ * Trade Check run in the visitor's browser. The one write is the Trade Block: GMs post
  * LTF / LTA / LTU / LTD entries, saved to the Trade Block tab (see savePost_).
+ *
+ * URLs (append to the /exec URL):
+ *   ?action=season                   public: {season} only (used by Lineups & Tryouts)
+ *   ?action=data&key=GAS_SECRET      all data (add &force=1 for the Refresh button)
+ *   POST ?key=GAS_SECRET             Trade Block save (JSON body, see savePost_)
+ *   anything else without the key    {error:'unauthorized'}
  *
  * Deploy: Deploy > New deployment > Web app
  *         Execute as: Me    Who has access: Anyone
+ * Worker key: Project Settings > Script Properties > GAS_SECRET (same value as the
+ *             Worker's GAS_SECRET secret; never put it in this file).
  */
 
 // ---- Settings -------------------------------------------------------------
@@ -22,6 +30,7 @@ const TAB_IMPORT = 'Import';        // B3 (optional) overrides the season label 
 const TAB_BLOCK  = 'Trade Block';   // postings: GM, Type, Tier, Round, Pick #, To round, To pick
 const BLOCK_RANGE = 'A4:G303';      // posting rows on the Trade Block tab
 const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
+const BLOCK_BY_COL = 8;             // column H: Discord username of whoever posted the row (0 = don't record)
 // Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
 const PIN_MAX_TRIES = 5, PIN_LOCK_SECONDS = 600;
 
@@ -47,37 +56,65 @@ const CACHE_KEY      = 'dba_v1';
 const CHUNK_SIZE     = 30000;  // cache values are limited to 100 KB each (room for non-ASCII names)
 
 // ---- Web app entry --------------------------------------------------------
+// The old page served at the /exec link is retired: the site lives on the Worker.
 
 function doGet(e) {
-  if (e && e.parameter && e.parameter.action === 'data') {
-    return ContentService.createTextOutput(getData(e.parameter.force === '1'))
-      .setMimeType(ContentService.MimeType.JSON);
+  const p = (e && e.parameter) || {};
+  let out;
+  try {
+    if (p.action === 'season') out = JSON.stringify({ season: getSeason_() });   // public
+    else if (!authorized_(p.key)) out = JSON.stringify({ error: 'unauthorized' });
+    else if (p.action === 'data') out = getData(p.force === '1');
+    else out = JSON.stringify({ ok: true, msg: 'RSC Draft Board data endpoint' });
+  } catch (err) {
+    out = JSON.stringify({ error: 'server', message: String(err && err.message || err) });
   }
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('RSC Draft Board')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return json_(out);
 }
 
-// Trade Block saves from the GitHub page arrive here (POST, JSON body).
+// Trade Block saves arrive here from the Worker (POST ?key=..., JSON body).
 function doPost(e) {
+  const p = (e && e.parameter) || {};
+  if (!authorized_(p.key)) return json_(JSON.stringify({ error: 'unauthorized' }));
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (x) {}
-  return ContentService.createTextOutput(savePost_(body))
-    .setMimeType(ContentService.MimeType.JSON);
+  return json_(savePost_(body));
 }
 
-// Same save, called by the page when it runs inside Apps Script.
-function savePost(json) {
-  let body = {};
-  try { body = JSON.parse(json); } catch (x) {}
-  return savePost_(body);
+function json_(text) {
+  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
+}
+
+// The Worker sends the shared key (Script Property GAS_SECRET). No property set = nobody gets in.
+function authorized_(key) {
+  const want = PropertiesService.getScriptProperties().getProperty('GAS_SECRET');
+  return !!want && !!key && sameText_(String(key), want);
+}
+
+function sameText_(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+// Season label only (public). Uses the cached data when there is some; otherwise reads it.
+function getSeason_() {
+  const cache = CacheService.getScriptCache();
+  const json = readCache_(cache, CACHE_KEY) || readCache_(cache, CACHE_KEY + '_bak');
+  if (json) { try { return String(JSON.parse(json).season || ''); } catch (e) {} }
+  const hit = cache.get('dba_season');
+  if (hit !== null) return hit;
+  const season = readSeason_(SpreadsheetApp.openById(SHEET_ID));
+  cache.put('dba_season', season, 600);
+  return season;
 }
 
 /**
  * Trade Block save. Body:
- *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick}
+ *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick, postedBy}
  *     adds or removes ONE row, so a GM and their helpers never overwrite each other.
+ *     postedBy = Discord username added by the Worker; saved in column BLOCK_BY_COL.
  *     pick / toPick = overall pick # ('' = any); toRound '' = same round (LTU / LTD only).
  *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property.
  * Returns fresh data (same JSON as getData) or {postError: '...'}.
@@ -120,7 +157,8 @@ function savePost_(b) {
     if (!bSh) return fail('Trade Block tab not found.');
     const rng = bSh.getRange(BLOCK_RANGE);
     const rows = rng.getDisplayValues();
-    const rowAt = function (i) { return bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, 7); };
+    const width = Math.max(7, BLOCK_BY_COL);   // clearing a row also clears its Posted by cell
+    const rowAt = function (i) { return bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, width); };
 
     if (action === 'clear') {
       rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
@@ -148,7 +186,10 @@ function savePost_(b) {
         if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
           const free = rows.findIndex(function (r) { return !r.join('').trim(); });
           if (free < 0) return fail('Trade Block is full (300 rows).');
-          rowAt(free).setValues([[gm, type, tier, round, pick, toRound, toPick]]);
+          const row = [gm, type, tier, round, pick, toRound, toPick];
+          while (row.length < width) row.push('');
+          if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = String(b.postedBy || '').slice(0, 100);
+          rowAt(free).setValues([row]);
         }
       }
     }
@@ -294,18 +335,7 @@ function build_() {
     gms.push([gm, num_(r[0]), r[1].trim(), r[14].trim()]);
   });
 
-  // Season label: Import!B3 if filled (manual override), otherwise the "S##" found
-  // in the draft layout file's name (the file linked in Import!B1).
-  let season = '';
-  try {
-    const iSh = ss.getSheetByName(TAB_IMPORT);
-    if (iSh) season = String(iSh.getRange('B3').getDisplayValue()).trim();
-    if (!season && iSh) {
-      const link = String(iSh.getRange('B1').getDisplayValue()).trim();
-      const m = SpreadsheetApp.openByUrl(link).getName().match(/\bS\d+\b/i);
-      if (m) season = m[0].toUpperCase();
-    }
-  } catch (e) { /* season is optional; never break the data read */ }
+  const season = readSeason_(ss);
 
   // Trade Block postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = [];
@@ -328,6 +358,22 @@ function build_() {
     errorCells: errorCells,
     posts: posts
   };
+}
+
+// Season label: Import!B3 if filled (manual override), otherwise the "S##" found
+// in the draft layout file's name (the file linked in Import!B1).
+function readSeason_(ss) {
+  let season = '';
+  try {
+    const iSh = ss.getSheetByName(TAB_IMPORT);
+    if (iSh) season = String(iSh.getRange('B3').getDisplayValue()).trim();
+    if (!season && iSh) {
+      const link = String(iSh.getRange('B1').getDisplayValue()).trim();
+      const m = SpreadsheetApp.openByUrl(link).getName().match(/\bS\d+\b/i);
+      if (m) season = m[0].toUpperCase();
+    }
+  } catch (e) { /* season is optional; never break the data read */ }
+  return season;
 }
 
 function num_(s) {
@@ -379,4 +425,6 @@ function testRead() {
   Logger.log('Tiers: %s, GMs: %s, Picks: %s, Error cells: %s',
     d.tiers.length, d.gms.length, d.picks.length, d.errorCells);
   Logger.log('JSON size: %s KB', Math.round(JSON.stringify(d).length / 1024));
+  Logger.log('Season: %s', d.season || '(none)');
+  Logger.log('Worker key set: %s', PropertiesService.getScriptProperties().getProperty('GAS_SECRET') ? 'yes' : 'NO (add GAS_SECRET in Script Properties)');
 }
