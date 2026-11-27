@@ -276,7 +276,8 @@ function load(force){
     $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
     try {
       var raw = JSON.parse(json);
-      if (raw.error) throw new Error(raw.message || raw.error);
+      if (raw && raw.error) throw new Error(raw.message || raw.error);
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers)) throw new Error('The server sent a reply that is not board data (' + (raw && typeof raw === 'object' ? 'fields: ' + Object.keys(raw).slice(0, 6).join(', ') : typeof raw) + '). Press Refresh again.');
       D = index(raw);
     } catch(e) { fail(e); return; }
     remember(json);
