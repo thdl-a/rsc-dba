@@ -20,6 +20,7 @@ DATA ENDPOINT (Code.gs)
   link answers {"error":"unauthorized"}, so the data is no longer public.
 - New public ?action=season returns just the season label (used by Lineups & Tryouts).
 - The old page served at the /exec link is retired.
+- The sheet ID is now the Script Property SHEET_ID instead of a line in Code.gs.
 - Trade Block: column H records the Discord username of whoever posted each row.
   The Admin PIN is still needed for Clear.
 

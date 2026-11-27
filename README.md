@@ -14,7 +14,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 
 - **`public/index.html`**: the whole app (one file). All views and Trade Check run in the browser. It loads data from `/api/data` and saves Trade Block changes to `/api/post`.
 - **`worker.js`**: a Cloudflare Worker with static assets. It handles Discord sign-in, serves the page, proxies data to and from Apps Script and caches it for 60 seconds (**Refresh** bypasses the cache). It also serves `/demo`.
-- **`Code.gs`**: the Apps Script data endpoint. It reads the sheet, caches the data and saves Trade Block posts. It is pasted into script.google.com and not served from here. `SHEET_ID` is a placeholder in this repo.
+- **`Code.gs`**: the Apps Script data endpoint. It reads the sheet, caches the data and saves Trade Block posts. It is pasted into script.google.com and not served from here. The sheet ID is not in the code: it is the Script Property `SHEET_ID`.
 - Sheet edits show up without any code change. The page refreshes itself every 2 minutes while in use.
 
 ## How auth works
@@ -35,7 +35,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 |---|---|
 | `DISCORD_CLIENT_ID`, `GUILD_ID`, `MGMT_ROLE_IDS`, `GAS_URL` | `wrangler.jsonc` vars |
 | `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `GAS_SECRET` | Worker secrets (`wrangler secret put NAME`) |
-| `GAS_SECRET`, `ADMIN_PIN` | Apps Script > Project Settings > Script Properties |
+| `GAS_SECRET`, `ADMIN_PIN`, `SHEET_ID` | Apps Script > Project Settings > Script Properties |
 
 ## Demo mode
 
@@ -53,6 +53,7 @@ The demo data is invented: fake GMs and franchises, all 10 tiers with 8 to 32 te
 | Page or Worker change | Edit `public/index.html` or `worker.js` and push to `main`. Workers Builds deploys in about a minute. |
 | `Code.gs` change | Paste into Apps Script, then **Deploy > Manage deployments > Edit > New version**. The `/exec` URL stays the same. |
 | Who gets in | Edit `MGMT_ROLE_IDS` (comma-separated role ids) in `wrangler.jsonc` and push. |
+| New season | The DBA sheet stays the same. Point `Import!B1` at the new draft layout file (its name carries the "S##"), or type the label in `Import!B3`. No code change. |
 | Rotate a secret | `npx wrangler secret put NAME`. For `GAS_SECRET`, also update the Script Property. Changing `SESSION_SECRET` signs everyone out. |
 | Demo data | Edit `scripts/make-demo-data.mjs`, run it and commit `public/demo-data.json`. |
 | Tests | `node --test test/` (Worker sign-in, access rules and proxy, with Discord and Apps Script mocked). |

@@ -19,8 +19,14 @@
 
 // ---- Settings -------------------------------------------------------------
 
-// Draft Board Analyzer spreadsheet. Change only if you point the app at a new file.
-const SHEET_ID = 'YOUR_SHEET_ID';
+// Draft Board Analyzer spreadsheet: Project Settings > Script Properties > SHEET_ID
+// (the ID is the part of the sheet's link between /d/ and /edit). It is not kept in this
+// file, so the real ID never goes to GitHub and this file can be pasted as is.
+function sheetId_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('Script Property SHEET_ID is not set (Project Settings > Script Properties).');
+  return id.trim();
+}
 
 // Tab names in that spreadsheet (hidden data tabs).
 const TAB_PICKS = 'Picks Data';     // A:H  Tier, Round, Pick #, Pick in round, Origin, Owner, Franchise, Keeper
@@ -101,11 +107,11 @@ function sameText_(a, b) {
 // Season label only (public). Uses the cached data when there is some; otherwise reads it.
 function getSeason_() {
   const cache = CacheService.getScriptCache();
-  const json = readCache_(cache, CACHE_KEY) || readCache_(cache, CACHE_KEY + '_bak');
+  const json = readCache_(cache, CACHE_KEY);   // fresh copy only: the backup copy can be hours old
   if (json) { try { return String(JSON.parse(json).season || ''); } catch (e) {} }
   const hit = cache.get('dba_season');
   if (hit !== null) return hit;
-  const season = readSeason_(SpreadsheetApp.openById(SHEET_ID));
+  const season = readSeason_(SpreadsheetApp.openById(sheetId_()));
   cache.put('dba_season', season, 600);
   return season;
 }
@@ -152,7 +158,7 @@ function savePost_(b) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
   try {
-    const ss = SpreadsheetApp.openById(SHEET_ID);
+    const ss = SpreadsheetApp.openById(sheetId_());
     const bSh = ss.getSheetByName(TAB_BLOCK);
     if (!bSh) return fail('Trade Block tab not found.');
     const rng = bSh.getRange(BLOCK_RANGE);
@@ -282,7 +288,7 @@ function setupWarmTrigger() {
 // ---- Read the sheet -------------------------------------------------------
 
 function build_() {
-  const ss = SpreadsheetApp.openById(SHEET_ID);
+  const ss = SpreadsheetApp.openById(sheetId_());
   const tab = function (name) {
     const sh = ss.getSheetByName(name);
     if (!sh) throw new Error('Tab "' + name + '" not found');
@@ -426,5 +432,6 @@ function testRead() {
     d.tiers.length, d.gms.length, d.picks.length, d.errorCells);
   Logger.log('JSON size: %s KB', Math.round(JSON.stringify(d).length / 1024));
   Logger.log('Season: %s', d.season || '(none)');
+  Logger.log('Sheet: %s', SpreadsheetApp.openById(sheetId_()).getName());
   Logger.log('Worker key set: %s', PropertiesService.getScriptProperties().getProperty('GAS_SECRET') ? 'yes' : 'NO (add GAS_SECRET in Script Properties)');
 }
