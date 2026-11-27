@@ -53,12 +53,15 @@ class FakeSheet {
   insertRowsAfter(n, k) { this.maxRows += k; }
   insertColumnsAfter(n, k) { this.maxCols += k; }
   setFrozenRows() {} setColumnWidth() {}
+  hideSheet() { this.hidden = true; }
 }
 class FakeBook {
   constructor(name, sheets) { this.name = name; this.sheets = sheets; }
   getName() { return this.name; }
   getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
   insertSheet(n) { const s = new FakeSheet(n, [], 1000, 26); this.sheets.push(s); return s; }
+  getSheets() { return this.sheets.slice(); }
+  deleteSheet(s) { this.sheets = this.sheets.filter((x) => x !== s); }
 }
 
 // The Draft Board world: 2 tiers, 3 GMs. Rival: 2 teams x 3 rounds (picks 1-6); Master: 1 round (picks 1-2)
@@ -104,7 +107,7 @@ function world(over = {}) {
       openByUrl: (u) => { if (external[u]) return external[u]; throw new Error('No access to ' + u); }, flush() {} },
     CacheService: { getScriptCache: () => cache },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: (k) => { delete props[k]; } }) },
     Utilities: { getUuid: () => Math.random().toString(16).slice(2) + '00000000', sleep: () => { if (hooks.sleep) hooks.sleep(); } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) }
   });
@@ -669,4 +672,157 @@ test('manual AGM: GMs and role-based AGMs keep working, and a missing tab is fin
   assert.equal(w.book.getSheetByName('Manual AGMs'), null);
   assert.equal(w.api.resolveWho_('111', []).gm, 'Alpha');                // a GM
   assert.equal(agmCall(w, { action: 'agmlist' }).agms.length, 0);
+});
+
+// ---- maintenance mode and backups (Admin tab) ---------------------------------------------------------
+const GM1 = { discordId: '111', roles: [] };                          // Alpha
+const mcall = (w, body, who) => agmCall(w, body, who || undefined);     // Admin by default
+const addPost = (w, extra = {}) => JSON.parse(w.api.savePost_(Object.assign({ action: 'add', gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 2 }, GM1, extra)));
+const sheetOf = (w, n) => w.book.getSheetByName(n);
+
+test('maintenance: off by default; the Worker can read the flag; only Admins can change it', () => {
+  const w = world();
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
+  assert.equal(agmCall(w, { action: 'maint' }, undefined, 'wrong').error, 'unauthorized');
+  for (const who of [GM1, { discordId: '111', roles: [AGM_ROLE] }, { discordId: '999', roles: [] }]) {
+    for (const body of [{ action: 'maintset', on: true }, { action: 'backupnow' }, { action: 'adminstate' }, { action: 'restore', name: 'Backup x' }, { action: 'prunerun' }]) {
+      assert.match(mcall(w, body, who).postError || '', /Admins only/, JSON.stringify([who, body]));
+    }
+  }
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
+  assert.equal(w.book.getSheets().filter((s) => s.getName().startsWith('Backup ')).length, 0);
+});
+
+test('maintenance: switching on blocks every save (GMs, test mode, Clear), keeps the data, reads still work, and takes a backup', () => {
+  const w = world();
+  assert.ok(!addPost(w).postError);
+  const out = mcall(w, { action: 'maintset', on: true });
+  assert.equal(out.maint.on, true); assert.equal(out.maint.by, 'admin1');
+  assert.deepEqual(out.backups.map((b) => [b.reason, b.posts]), [['Maintenance switched on', 1]]);
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, true);
+  assert.match(addPost(w, { round: 3 }).postError, /in maintenance/);
+  assert.match(JSON.parse(w.api.savePost_(Object.assign({ action: 'clear', gm: '' }, { discordId: '444', roles: [ADMIN] }))).postError, /in maintenance/);
+  assert.match(JSON.parse(w.api.savePost_({ action: 'add', test: true, gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 7, discordId: '444', roles: [ADMIN] })).postError, /in maintenance/);
+  assert.equal(rows(w).length, 1);                                       // nothing deleted
+  assert.equal(JSON.parse(w.api.getData(false)).posts.length, 1);         // the board can still be read
+  assert.equal(mcall(w, { action: 'maintset', on: true }).backups.length, 1);   // already on: no second backup
+});
+
+test('maintenance: switching off runs the cleanup first, clears the flag, and saves work again', () => {
+  const w = world();
+  mcall(w, { action: 'maintset', on: true });
+  w.tradeBlock.cells.push(['Bravo', 'LTA', 'Rival', '1', '', '', '']);   // a trade processed meanwhile: Bravo no longer owns it
+  w.tradeBlock.cells.push(['Alpha', 'LTA', 'Rival', '2', '', '', '']);   // still valid
+  const out = mcall(w, { action: 'maintset', on: false });
+  assert.equal(out.maint.on, false);
+  assert.equal(out.prune.removed.length, 1); assert.match(out.prune.removed[0], /Bravo/);
+  assert.deepEqual(left(w), ['Alpha|LTA|Rival|2|||']);
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
+  assert.ok(!addPost(w, { round: 1, tier: 'Master', gm: 'Alpha', type: 'LTF' }).postError);
+});
+
+test('maintenance: a cleanup that hits its safety stop is reported, the site still comes back, and "run anyway" removes the posts', () => {
+  const w = world();
+  mcall(w, { action: 'maintset', on: true });
+  for (let i = 0; i < 12; i++) w.tradeBlock.cells.push(['Bravo', 'LTA', 'Rival', '1', '', '', '']);
+  w.tradeBlock.cells.push(['Alpha', 'LTA', 'Rival', '2', '', '', '']);
+  const off = mcall(w, { action: 'maintset', on: false });
+  assert.equal(off.maint.on, false);
+  assert.match(off.prune.aborted, /looks like a sheet problem/);
+  assert.equal(left(w).length, 13);
+  const forced = mcall(w, { action: 'prunerun', force: true });
+  assert.equal(forced.prune.removed.length, 12);
+  assert.equal(left(w).length, 1);
+});
+
+test('backup: holds posts, notes and manual AGMs as text; the newest 5 are kept; names stay unique', () => {
+  const w = world();
+  addPost(w);
+  w.api.savePost_(Object.assign({ action: 'notes', gm: 'Alpha', text: '=1+1 open to offers' }, GM1));
+  mcall(w, { action: 'agmadd', agmId: ID1, franchise: 'Art Club' });
+  const first = mcall(w, { action: 'backupnow' });
+  assert.deepEqual(first.backups.map((b) => [b.reason, b.by, b.posts, b.notes, b.agms]), [['Manual backup', 'admin1', 1, 1, 1]]);
+  const sh = sheetOf(w, first.backups[0].name);
+  assert.ok(sh.hidden);
+  const all = sh.cells.map((r) => r.map(String));
+  assert.deepEqual(all[1].slice(0, 6), ['post', 'Alpha', 'LTA', 'Rival', '2', '']);
+  assert.equal(all[3][1], ID1);                                          // the 18-digit id is kept whole
+  assert.ok(sh.log.some((l) => l[0] === 'fmt' && l[4] === '@'));
+  const names = [first.backups[0].name];
+  for (let i = 0; i < 6; i++) names.push(mcall(w, { action: 'backupnow' }).backups[0].name);
+  assert.equal(new Set(names).size, 7);
+  const kept = mcall(w, { action: 'adminstate' }).backups.map((b) => b.name);
+  assert.deepEqual(kept, names.slice(2).reverse());                      // the newest 5, newest first
+});
+
+test('restore: needs maintenance on; puts back posts, notes and AGMs exactly; takes an undo backup; then cleans up', () => {
+  const w = world();
+  addPost(w);
+  addPost(w, { round: 1, tier: 'Master', type: 'LTD', toRound: 1 });
+  w.api.savePost_(Object.assign({ action: 'notes', gm: 'Alpha', text: '=1+1 open to offers' }, GM1));
+  mcall(w, { action: 'agmadd', agmId: ID1, franchise: 'Art Club' });
+  mcall(w, { action: 'agmadd', agmId: ID2, franchise: 'Buggin Out' });
+  const before = { posts: rows(w).map((r) => r.slice(0, 7).join('|')), notes: JSON.parse(w.api.getData(false)).notes };
+  const snap = mcall(w, { action: 'backupnow' }).backups[0].name;
+  // wreck everything
+  w.api.savePost_({ action: 'clear', gm: '', discordId: '444', roles: [ADMIN] });
+  mcall(w, { action: 'agmdel', agmId: ID1 });
+  assert.equal(rows(w).length, 0);
+  assert.match(mcall(w, { action: 'restore', name: snap }).postError, /Switch maintenance mode on first/);
+  mcall(w, { action: 'maintset', on: true });
+  assert.match(mcall(w, { action: 'restore', name: 'Tier Settings' }).postError, /Choose a backup/);
+  assert.match(mcall(w, { action: 'restore', name: 'Backup nope' }).postError, /not found/);
+  const out = mcall(w, { action: 'restore', name: snap });
+  assert.ok(!out.postError, out.postError);
+  assert.deepEqual(rows(w).map((r) => r.slice(0, 7).join('|')), before.posts);
+  assert.equal(typeof rows(w)[0][3], 'number');                         // round is a number again, not text
+  assert.equal(JSON.parse(w.api.getData(false)).notes.Alpha, '=1+1 open to offers');
+  assert.deepEqual(before.notes, JSON.parse(w.api.getData(false)).notes);
+  assert.deepEqual(mcall(w, { action: 'agmlist' }).agms.map((x) => x.id), [ID1, ID2]);
+  assert.ok(out.backups.some((b) => /^Before restoring/.test(b.reason)));
+  assert.ok(out.backups.some((b) => b.name === snap), 'the restored backup is still there');
+  assert.ok(out.prune && out.prune.aborted === '');
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, true);        // restore does not switch the site back on
+});
+
+test('restore: a post for a pick traded away since the backup is cleaned up straight after', () => {
+  const w = world();
+  w.tradeBlock.cells.push(['Bravo', 'LTA', 'Rival', '1', '', '', '']);   // Bravo has no Rival picks (it was valid when backed up)
+  const snap = mcall(w, { action: 'backupnow' }).backups[0].name;
+  w.tradeBlock.cells.length = 3;
+  mcall(w, { action: 'maintset', on: true });
+  const out = mcall(w, { action: 'restore', name: snap });
+  assert.equal(out.prune.removed.length, 1);
+  assert.equal(left(w).length, 0);
+});
+
+test('restore: a damaged backup changes nothing', () => {
+  const w = world();
+  addPost(w);
+  const snap = mcall(w, { action: 'backupnow' }).backups[0].name;
+  const sh = sheetOf(w, snap);
+  sh.cells.splice(1, 1);                                                 // lose a row: the counts no longer match
+  mcall(w, { action: 'maintset', on: true });
+  const kept = rows(w).map((r) => r.join('|'));
+  const out = mcall(w, { action: 'restore', name: snap });
+  assert.match(out.postError, /looks damaged/);
+  assert.deepEqual(rows(w).map((r) => r.join('|')), kept);
+  assert.equal(w.book.getSheets().filter((s) => /Before restoring/.test(String(s.cells[0] && s.cells[0][1]))).length, 0);
+});
+
+test('backup: Clear takes a backup first, so it can be undone', () => {
+  const w = world();
+  addPost(w);
+  w.api.savePost_({ action: 'clear', gm: '', discordId: '444', roles: [ADMIN], postedBy: 'admin1' });
+  assert.equal(rows(w).length, 0);
+  const b = mcall(w, { action: 'adminstate' }).backups;
+  assert.deepEqual(b.map((x) => [x.reason, x.posts]), [['Before Clear (everyone)', 1]]);
+});
+
+test('maintenance: a damaged flag value still counts as on, and clearing it turns it off', () => {
+  const w = world();
+  w.props.MAINT = 'not json';                                            // damaged flag still counts as on, with no names
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, true);
+  delete w.props.MAINT;
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
 });

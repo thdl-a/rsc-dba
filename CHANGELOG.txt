@@ -299,3 +299,17 @@ Nov 27, 2026 - Admin tab, manually added Assistant GMs
   again. Stored on a "Manual AGMs" sheet tab (created automatically). Only the Admin role can change it
   (checked on the server).
 - Needs the Apps Script update (Code.gs) to be deployed.
+
+=====================================================================
+Nov 27, 2026 - Maintenance mode, backups and restore (Admin tab)
+=====================================================================
+- Maintenance mode (checkbox with a confirmation): everyone except Admins sees a "back soon" page and saves
+  are paused. Nothing is deleted. Switching it off first removes posts for picks that were traded away while
+  the site was down, then opens the site.
+- Backups of the Trade Board posts, Notes and manual Assistant GMs: taken when maintenance goes on, before
+  Clear, before every restore, and on demand ("Back up now"). The newest 5 are kept as hidden sheet tabs.
+- Restore (only while maintenance is on): puts a chosen backup back, after taking an undo backup, then
+  removes outdated posts.
+- Run cleanup now (with "Run anyway" if the safety stop trips).
+- Fix: replies to Admin actions (AGM list, backups) are no longer shared through the board-data cache.
+- Needs the Apps Script update (Code.gs) to be deployed.

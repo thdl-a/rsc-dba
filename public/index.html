@@ -298,7 +298,7 @@ function apiText(r){
     if (r.status===401) { var e = new Error('Your sign-in has expired.'); e.auth = true; throw e; }
     if (!r.ok) {
       var m = '';
-      try { var o = JSON.parse(t); if (o.postError) return t; m = o.message || o.error || ''; } catch(x) {}
+      try { var o = JSON.parse(t); if (o.error==='maintenance') { var em = new Error(o.message); em.maint = true; throw em; } if (o.postError) return t; m = o.message || o.error || ''; } catch(x) { if (x && x.maint) throw x; }
       throw new Error(m || 'HTTP '+r.status);
     }
     return t;
@@ -448,7 +448,7 @@ function renderTabs(){
 function render(){
   if (!D) return;
   var f = {tb:renderTB, pf:renderPF, tc:renderTC, gp:renderGP, pbt:renderPBT, tp:renderTP, ad:renderAD}[S.tab] || renderPF;
-  $('view').innerHTML = f();
+  $('view').innerHTML = (mt.on && ME && ME.admin && S.tab!=='ad' ? '<div class="banner warn"><b>Maintenance mode is ON.</b> Only Admins can see the site, and saves are paused. Turn it off in the Admin tab.</div>' : '')+f();
   if (S.tab==='pbt') sizePBT();
   persist();
 }
@@ -696,7 +696,77 @@ function agmSection(){
 }
 function renderAD(){
   if (!(ME && ME.admin)) return '<div class="banner warn">The Admin tab is for the Admin role.</div>';
-  return '<h3 style="margin-top:0">Admin</h3>'+agmSection()+'<h4 style="margin-top:22px">Trade Board tools</h4>'+adminTools();
+  return '<h3 style="margin-top:0">Admin</h3>'+agmSection()+mtSection()+'<h4 style="margin-top:22px">Trade Board tools</h4>'+adminTools();
+}
+
+
+// Maintenance mode and backups (Admin tab). The server keeps the flag and the backups; this only shows and asks.
+var mt = {loaded:false, loading:false, busy:false, on:false, by:'', at:'', backups:[], sel:'', ask:'', restoreArm:false, msg:'', prune:null};
+var demoMt = {on:false, backups:[]};
+function mtCall(body, onOk){
+  mt.busy = true; render();
+  var done = function(o){
+    mt.busy = false; mt.loading = false;
+    if (o.postError) mt.msg = o.postError;
+    else {
+      if (o.maint) { mt.on = !!o.maint.on; mt.by = o.maint.by||''; mt.at = o.maint.at||''; }
+      mt.backups = o.backups || mt.backups; mt.loaded = true;
+      if (mt.backups.every(function(b){ return b.name!==mt.sel; })) mt.sel = mt.backups.length ? mt.backups[0].name : '';
+      if ('prune' in o) mt.prune = o.prune;
+      if (onOk) onOk(o);
+    }
+    render();
+  };
+  if (DEMO) { setTimeout(function(){ done(demoMtCall(body)); }, 150); return; }
+  fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(apiText).then(function(t){
+    var o; try { o = JSON.parse(t); } catch(e) { o = {postError:'Unexpected reply from the server.'}; }
+    done(o);
+  }, function(err){ done({postError:'Failed: '+(err && err.message || err)}); });
+}
+function demoMtCall(b){
+  var d = demoMt, st = function(x){ var o = {maint:{on:d.on, by:d.on?'demo':'', at:d.on?'now':''}, backups:d.backups.slice().reverse()}; for (var k in (x||{})) o[k] = x[k]; return o; };
+  var add = function(reason){ d.backups.push({name:'Backup demo '+(d.backups.length+1), reason:reason, by:'demo', at:'now (demo)', posts:D.posts.length, notes:Object.keys(D.notes||{}).length, agms:0}); if (d.backups.length>5) d.backups.shift(); };
+  if (b.action==='adminstate') return st();
+  if (b.action==='maintset') { if (b.on && !d.on) { d.on = true; add('Maintenance switched on'); } else if (!b.on) { d.on = false; return st({prune:{removed:[], aborted:''}}); } return st(); }
+  if (b.action==='backupnow') { add('Manual backup'); return st(); }
+  if (b.action==='restore') { if (!d.on) return {postError:'Switch maintenance mode on first. A restore replaces the live Trade Board.'}; add('Before restoring '+b.name); return st({prune:{removed:[], aborted:''}}); }
+  if (b.action==='prunerun') return st({prune:{removed:[], aborted:''}});
+  return {postError:'Unknown action.'};
+}
+function loadMt(){ if (mt.loading || !(ME && ME.admin)) return; mt.loading = true; mtCall({action:'adminstate'}); }
+function mtPruneText(){
+  var r = mt.prune; if (!r) return '';
+  if (r.aborted) return 'Cleanup of old Trade Board posts was skipped: '+r.aborted+'.';
+  return r.removed.length ? 'Cleanup removed '+r.removed.length+' post'+(r.removed.length===1?'':'s')+' for picks that are no longer owned: '+r.removed.join('; ')+'.' : 'Cleanup checked the Trade Board: no outdated posts.';
+}
+function mtSection(){
+  if (!mt.loaded && !mt.loading) setTimeout(loadMt, 0);
+  var h = '<h4 style="margin-top:22px">Maintenance mode</h4>'+
+    '<div class="note">Takes the site offline for everyone except Admins, so updates can be pushed. Nothing is deleted, and saves are paused. A backup is taken when it goes on.</div>'+
+    '<div class="controls" style="margin-top:8px"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mtBox"'+(mt.on?' checked':'')+(mt.busy||!mt.loaded?' disabled':'')+'><span>Maintenance mode is <b>'+(mt.on?'ON':'off')+'</b>'+(mt.on&&mt.by?' (since '+esc(mt.at)+', by '+esc(mt.by)+')':'')+'</span></label></div>';
+  if (mt.ask) {
+    h += '<div class="banner warn" style="margin-top:8px">'+(mt.ask==='on' ?
+        '<b>Switch maintenance ON?</b> Everyone except Admins will see a “back soon” page and nobody can save. A backup is taken first.' :
+        '<b>Switch maintenance OFF?</b> The Trade Board is checked first and posts for picks that were traded away are removed. Then the site opens to everyone.')+
+      '<div class="controls" style="margin-top:8px"><button class="primary" data-act="mtyes"'+(mt.busy?' disabled':'')+'>Yes, switch '+(mt.ask==='on'?'on':'off')+'</button><button data-act="mtno">Cancel</button></div></div>';
+  }
+  h += '<h4 style="margin-top:22px">Backups</h4>'+
+    '<div class="note">Posts, Notes and manually added Assistant GMs. The newest 5 are kept. One is taken when maintenance goes on, before Clear, and before every restore.</div>'+
+    '<div class="controls" style="margin-top:8px"><button data-act="mtbackup"'+(mt.busy?' disabled':'')+'>Back up now</button></div>';
+  if (mt.backups.length) {
+    h += '<div class="controls" style="margin-top:8px"><label>Backup<select id="mtSel">'+opts(mt.backups.map(function(b){
+        return [b.name, b.at+' · '+b.reason+' · '+b.posts+' post'+(b.posts===1?'':'s')+', '+b.notes+' note'+(b.notes===1?'':'s')+', '+b.agms+' AGM'+(b.agms===1?'':'s')+(b.by?' · '+b.by:'')];
+      }), mt.sel)+'</select></label>'+
+      '<button data-act="mtrestore"'+(mt.on&&!mt.busy?'':' disabled')+'>'+(mt.restoreArm?'Click again to restore':'Restore')+'</button></div>'+
+      (mt.on ? '<div class="note">Restoring replaces the live Trade Board, Notes and manual Assistant GMs with this backup. A backup of the current data is taken first.</div>' :
+               '<div class="note">Switch maintenance on to restore.</div>');
+  } else if (mt.loaded) h += '<div class="note">No backups yet.</div>';
+  h += '<div class="controls" style="margin-top:12px"><button data-act="mtprune"'+(mt.busy?' disabled':'')+'>Run cleanup now</button>'+
+    (mt.prune && /sheet problem/.test(mt.prune.aborted||'') ? '<button data-act="mtpruneforce"'+(mt.busy?' disabled':'')+'>Run anyway (skip the safety stop)</button>' : '')+'</div>'+
+    '<div class="note">Removes Trade Board posts for picks the GM no longer owns. It also runs by itself about every 15 minutes, after maintenance, and after a restore.</div>';
+  if (mt.prune) h += '<div class="note" id="mtPrune">'+esc(mtPruneText())+'</div>';
+  if (mt.msg) h += '<div class="note" id="mtMsg">'+esc(mt.msg)+'</div>';
+  return h;
 }
 
 // ---------- Trade Board: who can post, paste, Notes ----------
@@ -708,8 +778,8 @@ function editWhy(){
   return ME.why || 'You can view the Trade Board but not post.';
 }
 function loadMe(){
-  if (DEMO) { ME = {canPost:true, gm:'*', franchise:'', how:'demo', why:'', admin:true}; return; }
-  var set = function(m){ ME = m; if (D) { fixState(); renderTabs(); render(); } };
+  if (DEMO) { ME = {canPost:true, gm:'*', franchise:'', how:'demo', why:'', admin:true}; return; }   // demo: the Admin tab loads its own state when opened
+  var set = function(m){ ME = m; if (D) { fixState(); renderTabs(); render(); } if (m && m.admin) loadMt(); };
   fetch('/api/me', {cache:'no-store'}).then(apiText).then(function(t){
     var o; try { o = JSON.parse(t); } catch(e) { o = {}; }
     set(o.who || {canPost:false, gm:'', why:o.message || 'Could not check who you can post for. Try Refresh in a minute.'});
@@ -1423,7 +1493,7 @@ document.addEventListener('change', function(e){
   }
 });
 var qTimer;
-document.addEventListener('change', function(e){ if (e.target.id==='agmFr') { agmState.fr = e.target.value; return; } if (e.target.dataset && e.target.dataset.plin) render(); });
+document.addEventListener('change', function(e){ if (e.target.id==='mtBox') { mt.ask = e.target.checked ? 'on' : 'off'; mt.msg = ''; mt.restoreArm = false; render(); return; } if (e.target.id==='mtSel') { mt.sel = e.target.value; mt.restoreArm = false; render(); return; } if (e.target.id==='agmFr') { agmState.fr = e.target.value; return; } if (e.target.dataset && e.target.dataset.plin) render(); });
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; if (e.target.dataset && e.target.dataset.counts!==undefined) tcCountsOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
@@ -1474,6 +1544,16 @@ document.addEventListener('click', function(e){
   if (act==='tbtestclearall') { tbSave({action:'cleartest', gm:''}, {okMsg:'All test entries removed.'}); return; }
   if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
   if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
+  if (act==='mtno') { mt.ask = ''; render(); return; }
+  if (act==='mtyes') { var on = mt.ask==='on'; mt.ask = ''; mt.msg = ''; mt.prune = null; mtCall({action:'maintset', on:on}, function(){ mt.msg = on ? 'Maintenance mode is on.' : 'Maintenance mode is off. The site is open to everyone.'; }); return; }
+  if (act==='mtbackup') { mt.msg = ''; mtCall({action:'backupnow'}, function(){ mt.msg = 'Backup taken.'; }); return; }
+  if (act==='mtrestore') {
+    if (!mt.restoreArm) { mt.restoreArm = true; mt.msg = ''; render(); return; }
+    mt.restoreArm = false; mt.msg = ''; mt.prune = null;
+    mtCall({action:'restore', name:mt.sel}, function(){ mt.msg = 'Restored. Check the Trade Board, then switch maintenance off.'; });
+    return;
+  }
+  if (act==='mtprune' || act==='mtpruneforce') { mt.msg = ''; mtCall({action:'prunerun', force:act==='mtpruneforce'}); return; }
   if (act==='agmadd') {
     agmState.delArm = '';
     if (!/^\d{17,19}$/.test(agmState.id)) { agmState.msg = 'A Discord ID is 17 to 19 digits (in Discord: turn on Developer Mode, right-click the person, Copy User ID).'; render(); return; }

@@ -60,6 +60,16 @@ The Worker adds the Discord id and roles to every save, so the browser cannot cl
 
 A post is the GM's own statement of what they want, so when a pick changes hands (the draft layout updates) the old owner's post for it is removed, about every 15 minutes (from the every-minute `warmCache` trigger, no extra setup). LTA / LTU / LTD go when the GM no longer owns a tradable (non-keeper) pick in that tier and round (and that pick number if the post names one). LTF goes only when it names a pick number the GM now owns; a round-only LTF stays. The new owner does not inherit the post. Never touched: Admin test rows, posts for a tier or GM the picks do not know, Notes. Safeguards: Picks Data is read twice 5 s apart and both reads must match; it skips when the sheet shows errors or is loading, when there are under 90% of the last good run's picks (`PRUNE_PICKS` Script Property), or when it would remove more than half the posts (and more than 10). Run `previewPrune` in the Apps Script editor to see what would go without deleting anything.
 
+## Admin tab, maintenance mode and backups
+
+The **Admin** tab (Admin role only) holds three things, plus the Trade Board tools (Clear, edit anyone's Notes, Test mode).
+
+- **Assistant GMs added manually:** a Discord ID plus a franchise (at most 2 per franchise). That person can post and edit Notes for the franchise's GM without the Discord roles. Stored on the `Manual AGMs` sheet tab; only the Admin role can change it (checked in Apps Script).
+- **Maintenance mode:** a checkbox with a confirmation. While on, everyone except Admins gets a "back soon" page (the Worker asks Apps Script for the flag, remembered 10 s; if it cannot be read the site stays up) and Apps Script refuses every Trade Board save. Nothing is deleted. Switching it **off** first removes posts for picks that were traded away meanwhile (see above), then opens the site. If the cleanup's safety stop trips, the Admin tab says so and offers "Run anyway".
+- **Backups:** hidden `Backup <date time>` tabs holding the Trade Board posts, Notes and manual AGMs. The newest 5 are kept. One is taken when maintenance goes on, before Clear, before every restore, and on demand. **Restore** only works while maintenance is on, takes an undo backup first, and runs the cleanup right after.
+- The flag is the Script Property `MAINT`. If the site is ever stuck in maintenance and the Admin tab is not reachable, delete that property in Apps Script (Project Settings > Script Properties).
+- Only the DBA turns this on (`maintenance: true` in the `APP` block of `worker.js`); Lineups has it off.
+
 ## Trade Check: players
 
 Each side has **+ Add player**: type a name from that GM's own roster (names only; Rostered players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier) and pick the destination team (one of the other GM's teams). The summary line is `<@discord id> to Team`: when a player is picked, the page asks the server (Apps Script action `mentions`) for that one player's Discord id from the `MMS` tab, matched by RSC ID. The field keeps showing the name. If a player has no Discord link the name is used and a note says so. Discord ids are never in the cached board data.

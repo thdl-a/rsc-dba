@@ -96,6 +96,10 @@ function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (x) {}
   if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
+  if (['maint', 'adminstate', 'maintset', 'backupnow', 'restore', 'prunerun'].indexOf(body.action) >= 0) {
+    try { return json_(maintAction_(body)); }
+    catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now.' })); }
+  }
   if (['agmlist', 'agmadd', 'agmdel'].indexOf(body.action) >= 0) {
     try { return json_(agmAction_(body)); }
     catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now.' })); }
@@ -175,6 +179,7 @@ function savePost_(b) {
   const action = b.action;
   const gm = String(b.gm || '').trim();
   if (['add', 'del', 'clear', 'paste', 'notes', 'cleartest'].indexOf(action) < 0) return fail('Unknown action.');
+  if (maintState_().on) return fail(MAINT_MSG);
 
   // Test mode (Admin role only): entries in rounds 7-12 for any GM, marked TEST, no pick-ownership check.
   const test = action === 'cleartest' || b.test === true;
@@ -216,6 +221,7 @@ function savePost_(b) {
 
     const isTest = function (r) { return !!BLOCK_BY_COL && String(r[BLOCK_BY_COL - 1] || '').trim().indexOf(TEST_TAG) === 0; };
     if (action === 'clear') {
+      takeBackup_(ss, 'Before Clear (' + (gm || 'everyone') + ')', String(b.postedBy || '').slice(0, 100));
       rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
       clearNotes_(ss, gm);   // Clear removes the Notes too
     } else if (action === 'cleartest') {
@@ -763,7 +769,7 @@ function pruneLabel_(r) {
     (String(r[5]).trim() === '' ? '' : ' -> round ' + r[5]) + (String(r[6]).trim() === '' ? '' : ' (' + r[6] + ')');
 }
 
-function pruneBoard_(dry) {
+function pruneBoard_(dry, force) {
   const tag = dry ? 'Trade Board cleanup (preview, nothing deleted): ' : 'Trade Board cleanup: ';
   const stop = function (why) { Logger.log(tag + 'skipped, ' + why + '.'); return { removed: [], aborted: why }; };
   const ss = SpreadsheetApp.openById(sheetId_());
@@ -780,7 +786,7 @@ function pruneBoard_(dry) {
 
   const check = function (rows) {
     const res = stalePosts_(a, rows);
-    if (res.stale.length > PRUNE_MAX_FREE && res.stale.length > res.real * PRUNE_MAX_SHARE) {
+    if (!force && res.stale.length > PRUNE_MAX_FREE && res.stale.length > res.real * PRUNE_MAX_SHARE) {
       return { why: res.stale.length + ' of ' + res.real + ' posts would be removed, which looks like a sheet problem' };
     }
     return res;
@@ -811,6 +817,187 @@ function pruneBoard_(dry) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ---- Maintenance mode and backups (Admin tab) -----------------------------------------------------
+// Maintenance: Script Property MAINT = {by, at} while on. The Worker reads it ({action:'maint'}) and shows
+// everyone except Admins a "back soon" page; Trade Board saves are refused here as a second lock. Nothing is deleted.
+// Backups: hidden tabs "Backup <date time>" (BACKUPS_KEEP newest are kept) holding the Trade Board posts, the
+// Notes and the Manual AGMs. One is taken when maintenance goes on, before Clear, before every restore, and on demand.
+// Tab layout (all text): row 1 = meta | reason | by | at | posts | notes | agms; then one row per item:
+// post | A..H of the Trade Board row, note | GM | text | by | at, agm | Discord ID | franchise | by | at.
+const BACKUP_PREFIX = 'Backup ';
+const BACKUPS_KEEP = 5;
+const BACKUP_COLS = 9;
+const MAINT_MSG = 'The site is in maintenance. Saves are paused until it is back.';
+
+function maintState_() {
+  const v = PropertiesService.getScriptProperties().getProperty('MAINT');
+  if (!v) return { on: false, by: '', at: '' };
+  try { const o = JSON.parse(v); return { on: true, by: String(o.by || ''), at: String(o.at || '') }; }
+  catch (e) { return { on: true, by: '', at: '' }; }
+}
+function utcStamp_() { return new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+
+function backupSheets_(ss) {
+  return ss.getSheets().filter(function (s) { return s.getName().indexOf(BACKUP_PREFIX) === 0; })
+    .sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });   // newest first
+}
+function readBackupMeta_(sh) {
+  if (sh.getLastRow() < 1) return null;
+  const m = sh.getRange(1, 1, 1, BACKUP_COLS).getDisplayValues()[0];
+  if (m[0] !== 'meta') return null;
+  return { name: sh.getName(), reason: m[1], by: m[2], at: m[3], posts: Number(m[4]) || 0, notes: Number(m[5]) || 0, agms: Number(m[6]) || 0 };
+}
+function listBackups_(ss) {
+  return backupSheets_(ss).map(readBackupMeta_).filter(function (x) { return x; });
+}
+
+// Takes a snapshot and drops the oldest beyond BACKUPS_KEEP (never the tab named in protect). Returns its meta.
+function takeBackup_(ss, reason, by, protect) {
+  const bSh = blockSheet_(ss);
+  const posts = bSh ? blockRange_(bSh, false).getDisplayValues().filter(function (r) { return r.join('').trim(); }) : [];
+  const nSh = ss.getSheetByName(TAB_NOTES);
+  const notes = nSh && nSh.getLastRow() >= 2 ? nSh.getRange(2, 1, nSh.getLastRow() - 1, 4).getDisplayValues().filter(function (r) { return r[0].trim(); }) : [];
+  const agms = readManualAgms_(ss);
+  const at = utcStamp_();
+  const rows = [['meta', reason, by, at, posts.length, notes.length, agms.length, '', '']];
+  const pad = function (tag, cells) { const r = [tag].concat(cells.map(String)); while (r.length < BACKUP_COLS) r.push(''); return r.slice(0, BACKUP_COLS); };
+  posts.forEach(function (r) { rows.push(pad('post', r.slice(0, BACKUP_COLS - 1))); });
+  notes.forEach(function (r) { rows.push(pad('note', r)); });
+  agms.forEach(function (x) { rows.push(pad('agm', [x.id, x.franchise, x.by, x.at])); });
+
+  let name = BACKUP_PREFIX + new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
+  const newest = backupSheets_(ss)[0];                  // a new name always sorts after the newest one, even in the same second
+  if (newest && name <= newest.getName()) name = newest.getName() + '+';
+  while (ss.getSheetByName(name)) name += '+';
+  const sh = ss.insertSheet(name);
+  if (sh.getMaxRows() < rows.length) sh.insertRowsAfter(sh.getMaxRows(), rows.length - sh.getMaxRows());
+  if (sh.getMaxColumns() < BACKUP_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), BACKUP_COLS - sh.getMaxColumns());
+  sh.getRange(1, 1, rows.length, BACKUP_COLS).setNumberFormat('@');     // text only: ids keep every digit, "=..." stays text
+  sh.getRange(1, 1, rows.length, BACKUP_COLS).setValues(rows);
+  if (sh.hideSheet) sh.hideSheet();
+  SpreadsheetApp.flush();
+  backupSheets_(ss).slice(BACKUPS_KEEP).forEach(function (old) {
+    if (old.getName() !== protect && old.getName() !== name) ss.deleteSheet(old);
+  });
+  return readBackupMeta_(sh);
+}
+
+// Puts a snapshot back: replaces the Trade Board posts, the Notes and the Manual AGMs. Caller holds the lock.
+function restoreBackup_(ss, name, by) {
+  if (String(name).indexOf(BACKUP_PREFIX) !== 0) return { error: 'Choose a backup from the list.' };
+  const sh = ss.getSheetByName(name);
+  const meta = sh && readBackupMeta_(sh);
+  if (!meta) return { error: 'That backup was not found.' };
+  const all = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), BACKUP_COLS).getDisplayValues();
+  const part = function (tag) { return all.filter(function (r) { return r[0] === tag; }).map(function (r) { return r.slice(1); }); };
+  const posts = part('post'), notes = part('note'), agms = part('agm');
+  if (posts.length !== meta.posts || notes.length !== meta.notes || agms.length !== meta.agms) {
+    return { error: 'That backup looks damaged (the counts do not match its contents). Nothing was changed.' };
+  }
+  const bSh = blockSheet_(ss);
+  if (!bSh) return { error: 'Trade Board tab not found.' };
+  if (posts.length > BLOCK_MAX_ROWS) return { error: 'That backup has more posts than the Trade Board can hold.' };
+
+  takeBackup_(ss, 'Before restoring ' + name.slice(BACKUP_PREFIX.length), by, name);   // undo point; the chosen backup is kept
+
+  const rng = blockRange_(bSh, true), width = rng.getNumColumns();
+  rng.clearContent();
+  if (posts.length) {
+    const vals = posts.map(function (r) {
+      const o = r.slice(0, width);
+      while (o.length < width) o.push('');
+      for (let j = 3; j <= 6 && j < width; j++) o[j] = toOpt_(o[j]);     // round, pick, to round, to pick are numbers
+      return o;
+    });
+    bSh.getRange(rng.getRow(), rng.getColumn(), vals.length, width).setValues(vals);
+  }
+
+  let nSh = ss.getSheetByName(TAB_NOTES);
+  if (!nSh) {
+    nSh = ss.insertSheet(TAB_NOTES);
+    nSh.getRange(1, 1, 1, 4).setValues([['GM', 'Notes', 'Updated by', 'Updated at']]);
+    nSh.setFrozenRows(1);
+  }
+  if (nSh.getLastRow() >= 2) nSh.getRange(2, 1, nSh.getLastRow() - 1, 4).clearContent();
+  if (notes.length) {
+    if (nSh.getMaxRows() < notes.length + 1) nSh.insertRowsAfter(nSh.getMaxRows(), notes.length + 1 - nSh.getMaxRows());
+    nSh.getRange(2, 1, notes.length, 3).setNumberFormat('@');
+    nSh.getRange(2, 1, notes.length, 4).setValues(notes);
+  }
+
+  let aSh = ss.getSheetByName(TAB_AGMS);
+  if (!aSh && agms.length) {
+    aSh = ss.insertSheet(TAB_AGMS);
+    aSh.getRange(1, 1, 1, 4).setValues([['Discord ID', 'Franchise', 'Added by', 'Added at']]);
+  }
+  if (aSh) {
+    if (aSh.getLastRow() >= 2) aSh.getRange(2, 1, aSh.getLastRow() - 1, 4).clearContent();
+    if (agms.length) {
+      if (aSh.getMaxRows() < agms.length + 1) aSh.insertRowsAfter(aSh.getMaxRows(), agms.length + 1 - aSh.getMaxRows());
+      aSh.getRange(2, 1, agms.length, 1).setNumberFormat('@');
+      aSh.getRange(2, 1, agms.length, 4).setValues(agms);
+    }
+  }
+  SpreadsheetApp.flush();
+  refreshBoard_(ss);
+  return { ok: true, meta: meta };
+}
+
+// Cleanup run used by "Maintenance off", "Restore" and "Run cleanup now". Never throws.
+function pruneNow_(force) {
+  try { return pruneBoard_(false, force === true); }
+  catch (e) { return { removed: [], aborted: 'the cleanup failed (' + String(e && e.message || e) + ')' }; }
+}
+
+// {action:'maint'} (any caller with the key) | 'adminstate' | 'maintset' {on} | 'backupnow' | 'restore' {name} | 'prunerun' {force}
+function maintAction_(b) {
+  const fail = function (msg) { return JSON.stringify({ postError: msg }); };
+  if (b.action === 'maint') { const m = maintState_(); return JSON.stringify({ maintenance: m.on, by: m.by, at: m.at }); }
+  if (!resolveWho_(b.discordId, b.roles).admin) return fail('This is for Admins only.');
+  const ss = SpreadsheetApp.openById(sheetId_());
+  const by = String(b.postedBy || '').slice(0, 100);
+  const state = function (extra) {
+    const m = maintState_();
+    return JSON.stringify(Object.assign({ maint: { on: m.on, by: m.by, at: m.at }, backups: listBackups_(ss) }, extra || {}));
+  };
+  if (b.action === 'adminstate') return state();
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
+  let prune = null;
+  try {
+    if (b.action === 'maintset') {
+      const props = PropertiesService.getScriptProperties();
+      if (b.on === true) {
+        if (!maintState_().on) {
+          props.setProperty('MAINT', JSON.stringify({ by: by, at: utcStamp_() }));      // flag first: no save can slip in after the backup
+          takeBackup_(ss, 'Maintenance switched on', by);
+        }
+        return state();
+      }
+      if (b.on !== false) return fail('Unknown request.');
+    } else if (b.action === 'backupnow') {
+      takeBackup_(ss, 'Manual backup', by);
+      return state();
+    } else if (b.action === 'restore') {
+      if (!maintState_().on) return fail('Switch maintenance mode on first. A restore replaces the live Trade Board.');
+      const r = restoreBackup_(ss, String(b.name || ''), by);
+      if (r.error) return fail(r.error);
+    } else if (b.action !== 'prunerun') {
+      return fail('Unknown action.');
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  // Outside the lock (the cleanup takes it itself): drop posts for picks the GM no longer owns, so the board
+  // is current before anyone can post again.
+  if (b.action === 'restore' || b.action === 'prunerun' || (b.action === 'maintset' && b.on === false)) {
+    prune = pruneNow_(b.action === 'prunerun' && b.force === true);
+  }
+  if (b.action === 'maintset') PropertiesService.getScriptProperties().deleteProperty('MAINT');
+  return state({ prune: prune });
 }
 
 // ---- Read the sheet -------------------------------------------------------
