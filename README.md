@@ -67,6 +67,8 @@ The demo data is invented: fake GMs and franchises, all 10 tiers with 8 to 32 te
 
 ## Updating
 
+**Starting a new season?** Follow [`NEW-SEASON.md`](NEW-SEASON.md): it covers the DBA and Lineups.
+
 | Task | What to do |
 |---|---|
 | Page or Worker change | Edit `public/index.html` or `worker.js` and push to `main`. Workers Builds deploys in about a minute. |
