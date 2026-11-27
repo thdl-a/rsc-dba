@@ -64,7 +64,7 @@ test('a trade line with no heading above it is an error; blank and separator lin
 });
 
 test('lines it cannot read are reported (not guessed) with their line number', () => {
-  const r = parse('LTF:\nRival 2nd\nFutures\nAnything Rival\nChally 3rd');
+  const r = parse('LTF:\nRival 2nd\nFutures\nAnything Rival\nBronze 3rd');
   assert.deepEqual(r.map((x) => x.kind), ['entry', 'unread', 'unread', 'unread']);
   assert.deepEqual(r.slice(1).map((x) => [x.n, x.raw]), [[3, 'Futures'], [4, 'Anything Rival'], [5, 'Bronze 3rd']]);
 });
