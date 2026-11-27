@@ -21,7 +21,7 @@ const APP = {
   requireRole: true,                // member must have one of MGMT_ROLE_IDS
   allowPost: true,                  // Trade Block saves go through /api/post
   passParams: ['force'],            // query params forwarded to Apps Script by /api/data
-  who: 'members of the RSC Discord server with a Management role',
+  who: 'Available to RSC Admins, Management, and appropriate staff members (Transactions, Numbers, etc.)',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: 'You need the Management role in the RSC server to use the Draft Board Analyzer.'
 };
@@ -367,7 +367,7 @@ function demoLink() {
 }
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
-    '<p>Open to ' + esc(APP.who) + '.</p>' + signInButton(next) +
+    '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
     '<p class="small">Only your Discord username and ' + (APP.requireRole ? 'your roles in' : 'whether you are in') + ' the RSC server are checked. Nothing is posted to Discord.</p>' + demoLink());
 }
 function deniedPage(name, msg, notInServer) {

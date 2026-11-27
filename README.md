@@ -2,7 +2,7 @@
 
 Live draft board for RSC 3s management: Trade Block, Trade Check, Pick Finder, GM Picks, Picks by Tier and Total Picks.
 
-- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: RSC server members with a Management role)
+- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: available to RSC Admins, Management, and appropriate staff members such as Transactions and Numbers)
 - **Live demo:** https://dba.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in
 
 ## How it works
