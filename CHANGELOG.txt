@@ -7,6 +7,31 @@ GM Picks, Picks by Tier, Total Picks).
 Nov 26, 2026
 =====================================================================
 
+SIGN-IN (Discord)
+- The site now needs a Discord sign-in. You get in if you are in the RSC server and have
+  one of the Management roles. Others see a "no access" page with a link to the demo.
+- A sign-in lasts 14 days. Your Discord username and "Log out" show in the header.
+- Hosting moved to a Cloudflare Worker (same address, https://dba.rscna.workers.dev). The
+  Worker checks the sign-in, serves the page and fetches the data from Apps Script.
+- Data is cached 60 s by the Worker; Refresh still re-reads the sheet.
+
+DATA ENDPOINT (Code.gs)
+- Every call needs the Worker's key (Script Property GAS_SECRET). Without it the /exec
+  link answers {"error":"unauthorized"}, so the data is no longer public.
+- New public ?action=season returns just the season label (used by Lineups & Tryouts).
+- The old page served at the /exec link is retired.
+- Trade Block: column H records the Discord username of whoever posted each row.
+  The Admin PIN is still needed for Clear.
+
+DEMO
+- New https://dba.rscna.workers.dev/demo: the full app on invented sample data (fake GMs,
+  all 10 tiers, a seeded Trade Block), with no sign-in. Trade Block changes stay in your
+  browser. Admin PIN in the demo: demo.
+
+REPO
+- Site files moved to public/ (Code.gs and README are no longer served).
+- Added worker.js, wrangler.jsonc, scripts/make-demo-data.mjs and test/worker.test.mjs.
+
 HEADER
 - Added the RSC logo (transparent PNG, rsc-logo.png) to the left of the page title.
 
