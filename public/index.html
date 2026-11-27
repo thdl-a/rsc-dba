@@ -796,7 +796,7 @@ function pasteResultHtml(me){
   var cur = postsOf(me,['LTF','LTA','LTU','LTD']).length;
   var h = '<div id="tbPreview" style="margin-top:10px">';
   if (R.errors.length) h += '<div class="banner bad"><b>Fix these before posting.</b> Nothing is posted until every line is right.<ul>'+
-    R.errors.map(function(x){ return '<li>'+(x.n?'Line '+x.n+': <code>'+esc(x.raw)+'</code> — ':'')+esc(x.msg)+'</li>'; }).join('')+'</ul></div>';
+    R.errors.map(function(x){ return '<li><b>'+(x.n?'Line '+x.n+': <code>'+esc(x.raw)+'</code> — ':'')+esc(x.msg)+'</b></li>'; }).join('')+'</ul></div>';
   if (R.unread.length) h += '<div class="banner warn"><b>'+R.unread.length+' line'+(R.unread.length===1?'':'s')+' not understood:</b><ul>'+
     R.unread.map(function(x){ return '<li>Line '+x.n+': <code>'+esc(x.raw)+'</code></li>'; }).join('')+'</ul>'+
     '<label class="inline"><input type="checkbox" id="tbMove"'+(P.move?' checked':'')+'> Move '+(R.unread.length===1?'this line':'these lines')+' to my Notes</label>'+
