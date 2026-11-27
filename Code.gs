@@ -142,7 +142,7 @@ function getSeason_() {
  *   Any of add / del / paste with test:true (Admin role only, any GM): rounds 7-12, no ownership check, rows marked
  *   TEST in Posted by; they only replace / remove TEST rows. {action:'cleartest', gm ('' = all)} removes TEST rows.
  *   {action:'notes', gm, text, pin?}        replaces the GM's Notes (pin = Admin PIN, for other GMs)
- *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property.
+ *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property. Removes the rows and the Notes.
  * add / del / paste / notes only work for the GM that resolveWho_ finds for that Discord account.
  * Returns fresh data (same JSON as getData) or {postError: '...'}.
  */
@@ -193,6 +193,7 @@ function savePost_(b) {
     const isTest = function (r) { return !!BLOCK_BY_COL && String(r[BLOCK_BY_COL - 1] || '').trim().indexOf(TEST_TAG) === 0; };
     if (action === 'clear') {
       rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
+      clearNotes_(ss, gm);   // Clear removes the Notes too
     } else if (action === 'cleartest') {
       rows.forEach(function (r, i) { if (r[0].trim() && isTest(r) && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
     } else {
@@ -366,6 +367,17 @@ function readNotes_(ss) {
     if (g && r[1].trim()) out[g] = r[1];
   });
   return out;
+}
+
+// Empties the Notes of one GM (gm = '' for everyone), keeping the header row.
+function clearNotes_(ss, gm) {
+  const sh = ss.getSheetByName(TAB_NOTES);
+  if (!sh || sh.getLastRow() < 2) return;
+  const n = sh.getLastRow() - 1;
+  const names = sh.getRange(2, 1, n, 1).getDisplayValues();
+  names.forEach(function (r, i) {
+    if (r[0].trim() && (!gm || r[0].trim() === gm)) sh.getRange(i + 2, 1, 1, 4).clearContent();
+  });
 }
 
 function setNotes_(ss, gm, text, by) {

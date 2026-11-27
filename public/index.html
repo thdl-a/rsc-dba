@@ -334,6 +334,7 @@ function demoSave(b){
   } else if (b.action==='clear') {
     if (String(b.pin||'')!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
     posts = posts.filter(function(r){ return b.gm && String(r[0])!==String(b.gm); });
+    if (b.gm) delete notes[b.gm]; else notes = {};
   } else if (b.action==='paste') {
     var es = Array.isArray(b.entries) ? b.entries : [], add = String(b.notesAdd||'').trim();
     if (!b.gm) return fail('Choose a GM.');
@@ -618,7 +619,7 @@ function renderTB_(){
   var ad = '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
     '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
     '<label>Admin PIN<input type="password" id="tbPin" autocomplete="off" inputmode="numeric" style="width:120px" value="'+esc(tbPin)+'"></label>'+
-    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</details>';
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</details>';
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
@@ -1162,7 +1163,7 @@ document.addEventListener('change', function(e){
   }
 });
 var qTimer;
-document.addEventListener('input', function(e){ if (e.target.id==='tbPin') { tbPin = e.target.value; if (tbArm) { tbArm=false; var bt=document.querySelector('[data-act="tbclear"]'); if (bt) bt.textContent='Clear '+(S.tb.clr?S.tb.clr+'’s list':'everyone’s lists'); } } });
+document.addEventListener('input', function(e){ if (e.target.id==='tbPin') { tbPin = e.target.value; if (tbArm) { tbArm=false; var bt=document.querySelector('[data-act="tbclear"]'); if (bt) bt.textContent='Clear '+(S.tb.clr?S.tb.clr+'’s list and notes':'everyone’s lists and notes'); } } });
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();

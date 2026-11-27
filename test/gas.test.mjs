@@ -426,3 +426,15 @@ test('a save updates the cached data in place (no full rebuild): fresh posts and
   assert.equal(again.builtAt, first.builtAt); assert.equal(again.posts.length, 1); assert.equal(again.notes.Alpha, 'hello');
   assert.deepEqual(again.picks, first.picks);
 });
+
+test('Clear removes the Notes too: one GM, or everyone', () => {
+  const w = world();
+  saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'a notes' })));
+  saved(w.api.savePost_(as('222', { action: 'notes', gm: 'Bravo', text: 'b notes' })));
+  saved(w.api.savePost_(as('222', { action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
+  const one = saved(w.api.savePost_({ action: 'clear', gm: 'Alpha', pin: '4321' }));
+  assert.equal(one.notes.Alpha, undefined); assert.equal(one.notes.Bravo, 'b notes'); assert.equal(one.posts.length, 1);
+  const all = saved(w.api.savePost_({ action: 'clear', gm: '', pin: '4321' }));
+  assert.deepEqual(all.notes, {}); assert.equal(all.posts.length, 0);
+  assert.equal(w.book.getSheetByName('Trade Notes').cells[0][0], 'GM');   // header kept
+});
