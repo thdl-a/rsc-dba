@@ -80,11 +80,18 @@ td.badc{background:var(--badBg);color:var(--bad);font-weight:600}
 .side h3{margin:0 0 8px;font-size:15px}
 .line{display:grid;grid-template-columns:1fr 70px 80px 1.2fr 28px;gap:6px;align-items:center;margin-bottom:6px}
 .line select{min-width:0;width:100%}
+.cb{position:relative;min-width:0}
+.cb input{width:100%;min-width:0}
+.cbl{position:absolute;z-index:30;left:0;right:0;top:100%;margin-top:2px;max-height:260px;overflow-y:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.cbl div{padding:7px 10px;cursor:pointer}
+.cbl div:hover,.cbl div.on{background:var(--input)}
+.cbl div.none{color:var(--muted);cursor:default}
 .line .st{font-size:12px;font-weight:600;padding:4px 6px;border-radius:4px}
 .line .st.okc{background:var(--okBg);color:var(--ok)}
 .line .st.badc{background:var(--badBg);color:var(--bad)}
 .line button{padding:2px 0}
 .line.fut{grid-template-columns:1fr 1fr 70px 1.2fr 28px}
+.line.pl{grid-template-columns:1.3fr 1.3fr 44px 28px}
 .lhead{display:grid;grid-template-columns:1fr 70px 80px 1.2fr 28px;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
 textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px}
 .pos{color:var(--ok);font-weight:600}.neg{color:var(--bad);font-weight:600}
@@ -444,7 +451,7 @@ function render(){
 }
 
 // ---------- Trade Board ----------
-var tbBusy = false, tbMsg = '', tbArm = false, tbAdminOpen = false;
+var tbBusy = false, tbMsg = '', tbArm = false, tbAdminOpen = false, tcCountsOpen = true;
 var TYPES = [['LTF','Looking to trade for (LTF)'],['LTA','Looking to trade away (LTA)'],['LTU','Looking to trade up (LTU)'],['LTD','Looking to trade down (LTD)']];
 function ord(n){ n=+n; var s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
 var RW='Round'; // 'Rd' while drawing the Trade Board
@@ -1001,8 +1008,48 @@ function curSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+m[1] 
 function sumLabel(gm, season, r, t){ return gm+"'s "+(season?season+' ':'')+ord(r)+' Round '+t; }
 function futLabel(L){ return sumLabel(L.g, nextSeason(), L.r, L.t); }
 function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
+// Player dropdown: opens on click, lists the whole roster of that side's GM (scrolls), narrows as you type.
+function cbCtx(inp){ var pb=inp.dataset.plin.split('.'); return {L:S.tc[pb[0]][+pb[1]], gm:pb[0]==='A'?S.tc.a:S.tc.b, other:pb[0]==='A'?S.tc.b:S.tc.a}; }
+function cbShow(inp){
+  var c = cbCtx(inp), box = inp.parentNode.querySelector('.cbl'); if (!box) return;
+  if (!c.gm) { box.innerHTML = '<div class="none">Pick the GM first</div>'; box.hidden = false; return; }
+  var q = (inp.value===c.L.n) ? '' : inp.value.trim().toLowerCase();   // a chosen name shows the whole roster again
+  var list = playersOf(c.gm).filter(function(p){ return !q || p.n.toLowerCase().indexOf(q)>=0; });
+  box.innerHTML = list.length ? list.map(function(p){ return '<div data-cbpick="'+esc(p.n)+'">'+esc(p.n)+'</div>'; }).join('') : '<div class="none">No matching player</div>';
+  box.hidden = false;
+}
+function cbHide(){ var l = document.querySelectorAll('.cbl'); for (var i=0;i<l.length;i++) l[i].hidden = true; }
+function tcPick(inp, name){
+  var c = cbCtx(inp), hit = playersOf(c.gm).filter(function(p){ return p.n===name; })[0]; if (!hit) return;
+  c.L.n = hit.n; c.L.q = hit.n;
+  var tl = D.teamsOf[c.other]||[], d = tl.filter(function(x){ return x.t===hit.t; })[0];
+  c.L.to = d ? d.tm : (tl.length===1 ? tl[0].tm : c.L.to);
+  cbHide(); render();
+}
+document.addEventListener('focusin', function(e){ if (e.target.dataset && e.target.dataset.plin) cbShow(e.target); });
+document.addEventListener('click', function(e){ if (e.target.dataset && e.target.dataset.plin) cbShow(e.target); });
+document.addEventListener('focusout', function(e){ if (e.target.dataset && e.target.dataset.plin) cbHide(); });
+document.addEventListener('mousedown', function(e){
+  var box = e.target.closest && e.target.closest('.cbl'); if (!box) return;
+  e.preventDefault();                                   // keep the field focused (also lets the list scroll)
+  var it = e.target.closest('[data-cbpick]'); if (it) tcPick(box.parentNode.querySelector('input'), it.dataset.cbpick);
+});
+document.addEventListener('keydown', function(e){
+  var inp = e.target; if (!inp.dataset || !inp.dataset.plin) return;
+  var box = inp.parentNode.querySelector('.cbl'); if (!box) return;
+  var items = box.querySelectorAll('[data-cbpick]'), cur = box.querySelector('.on'), idx = -1, i;
+  for (i=0;i<items.length;i++) if (items[i]===cur) idx = i;
+  if (e.key==='Escape') { cbHide(); return; }
+  if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+    e.preventDefault(); if (box.hidden) cbShow(inp);
+    items = box.querySelectorAll('[data-cbpick]'); if (!items.length) return;
+    if (cur) cur.className = '';
+    idx = e.key==='ArrowDown' ? Math.min(items.length-1, idx+1) : Math.max(0, idx-1);
+    items[idx].className = 'on'; items[idx].scrollIntoView({block:'nearest'});
+  } else if (e.key==='Enter' && cur) { e.preventDefault(); tcPick(inp, cur.dataset.cbpick); }
+});
 function playersOf(gm){ return D.players.filter(function(p){ return p.g===gm; }).sort(function(a,b){ return a.n.toLowerCase()<b.n.toLowerCase()?-1:1; }); }
-// Discord ids for the players in the summary: id -> '<discord id>' | '' (no link) | null (asking). Asked one pick at a time; never cached with the board data.
+// Discord ids for the players in the summary: id -> '<discord id>' | '' (no link) | null (asking) | false (lookup failed, name shown). Asked one pick at a time; never cached with the board data.
 var tcMention = {};
 function tcAsk(ids){
   ids = ids.filter(function(id){ return id && tcMention[id]===undefined; });
@@ -1011,10 +1058,10 @@ function tcAsk(ids){
   ids.forEach(function(id){ tcMention[id]=null; });
   fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'mentions', ids:ids})}).then(apiText).then(function(j){
     var o = {}; try { o = JSON.parse(j); } catch(e) {}
-    if (!o.mentions) { ids.forEach(function(id){ delete tcMention[id]; }); tcMention.err = true; }
+    if (!o.mentions) { ids.forEach(function(id){ tcMention[id] = false; }); tcMention.err = true; }
     else ids.forEach(function(id){ tcMention[id] = o.mentions[id] || ''; });
     if (S.tab==='tc') render();
-  }, function(){ ids.forEach(function(id){ delete tcMention[id]; }); tcMention.err = true; if (S.tab==='tc') render(); });
+  }, function(){ ids.forEach(function(id){ tcMention[id] = false; }); tcMention.err = true; if (S.tab==='tc') render(); });
 }
 function lineCheck(side, i){
   var L = S.tc[side][i], gm = side==='A'?S.tc.a:S.tc.b;
@@ -1066,10 +1113,10 @@ function renderSide(side){
     if (L.pl) {
       var otherGm = side==='A'?S.tc.b:S.tc.a;
       var teams = (D.teamsOf[otherGm]||[]).map(function(x){ return [x.tm, x.tm+' ('+x.t+')']; });
-      h += '<div class="line fut">'+
-        '<input type="text" list="pl-'+side+'" data-plin="'+side+'.'+i+'" value="'+esc(L.q!=null?L.q:L.n)+'" placeholder="Type a player" autocomplete="off" spellcheck="false" title="Type to search this GM’s players">'+
+      h += '<div class="line pl">'+
+        '<span class="cb"><input type="text" data-plin="'+side+'.'+i+'" value="'+esc(L.q!=null?L.q:L.n)+'" placeholder="Pick a player" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list">'+
+        '<div class="cbl" hidden></div></span>'+
         '<select data-line="'+side+'.'+i+'.to" title="Destination team">'+opts(teams,L.to,'To team')+'</select>'+
-        '<span></span>'+
         '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
         '<button data-act="del" data-side="'+side+'" data-i="'+i+'" title="Remove line">×</button></div>';
       return;
@@ -1102,7 +1149,6 @@ function renderTC(){
     '<button data-act="swap">⇄ Swap sides</button><button data-act="reset">Clear trade</button>'+
     '<span class="note">Dropdowns list only tradable picks (owned, not keepers). Checks re-run on every data refresh.</span></div>';
   if (a && b && a===b) h += '<div class="banner bad">Side A and Side B are the same GM.</div>';
-  ['A','B'].forEach(function(sd){ h += '<datalist id="pl-'+sd+'">'+playersOf(sd==='A'?a:b).map(function(p){ return '<option value="'+esc(p.n)+'"></option>'; }).join('')+'</datalist>'; });
   h += '<div class="sides">'+renderSide('A')+renderSide('B')+'</div>';
 
   // summary
@@ -1124,8 +1170,9 @@ function renderTC(){
     : !lines ? '<div class="banner warn">Add at least one pick.</div>'
     : problems ? '<div class="banner bad">'+problems+' problem line'+(problems>1?'s':'')+'. Only OK lines are counted below.</div>'
     : '<div class="banner ok">All lines check out: '+(okA.length+futA.length+plA.length)+' for '+(okB.length+futB.length+plB.length)+'.</div>';
-  h += '<h4 style="margin-top:18px">Pick counts before and after</h4>'+msg+
-    '<div class="scroll"><table><thead><tr><th>Tier</th><th class="n">A before</th><th class="n">A after</th><th class="n">A change</th><th class="n">B before</th><th class="n">B after</th><th class="n">B change</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  h += '<div style="margin-top:18px"></div>'+msg;
+  var countsHtml = '<details data-counts style="margin-top:18px"'+(tcCountsOpen?' open':'')+'><summary style="cursor:pointer;font-weight:700;font-size:15px">Pick counts before and after</summary>'+
+    '<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Tier</th><th class="n">A before</th><th class="n">A after</th><th class="n">A change</th><th class="n">B before</th><th class="n">B after</th><th class="n">B change</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
   if (valid) {
     // flags: obvious one-sided trades (warning only)
     var flags = [];
@@ -1145,16 +1192,17 @@ function renderTC(){
     var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
     var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel), pls.map(function(L){ return plName(L)+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
     var plAll = plA.concat(plB), plId = function(L){ var pp = D.players.filter(function(p){ return p.n===L.n; })[0]; return pp ? pp.id : ''; };
-    var plName = function(L){ var m = tcMention[plId(L)]; return m ? '<@'+m+'>' : L.n; };
+    var plName = function(L){ var m = tcMention[plId(L)]; return m ? '<@'+m+'>' : (m===null ? '' : L.n); };   // blank while the Discord id loads
     tcAsk(plAll.map(plId));
     var plWait = plAll.some(function(L){ return tcMention[plId(L)]===null; });
     var plMiss = plAll.filter(function(L){ return tcMention[plId(L)]===''; }).map(function(L){ return L.n; });
     var txt = a+' receives:\n'+recv(b,okB,futB,plB)+'\n\n'+b+' receives:\n'+recv(a,okA,futA,plA);
-    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>'+
+    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy"'+(plWait?' disabled':'')+'>Copy</button> <span class="note" id="copyNote"></span></div>'+
       (plWait ? '<div class="note" style="margin-top:6px">Looking up Discord names…</div>' : '')+
       (plMiss.length ? '<div class="note" style="margin-top:6px">No Discord link for '+esc(plMiss.join(', '))+(DEMO?' (the demo has no Discord ids)':'')+' (the name is used instead).</div>' : '')+
       (tcMention.err ? '<div class="note" style="margin-top:6px">Could not look up Discord names just now; names are shown.</div>' : '');
   }
+  h += countsHtml;
   return h;
 }
 
@@ -1313,7 +1361,7 @@ document.addEventListener('change', function(e){
 });
 var qTimer;
 document.addEventListener('change', function(e){ if (e.target.dataset && e.target.dataset.plin) render(); });
-document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; }, true);
+document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; if (e.target.dataset && e.target.dataset.counts!==undefined) tcCountsOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.dataset.plin) {
@@ -1326,6 +1374,7 @@ document.addEventListener('input', function(e){
       PL.to = d2 ? d2.tm : (tl2.length===1 ? tl2[0].tm : PL.to);
       render();
     } else if (!hit) PL.n = '';
+    if (!hit || hit.n===PL.n) cbShow(el);
     return;
   }
   if (el.id==='tbPasteTxt') { tbPaste.text = el.value; if (tbPaste.res) { tbPaste.res = null; var pv = $('tbPreview'); if (pv) pv.remove(); } return; }
