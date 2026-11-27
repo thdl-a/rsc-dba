@@ -98,7 +98,10 @@ function doPost(e) {
   if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
   if (['maint', 'adminstate', 'maintset', 'backupnow', 'restore', 'prunerun'].indexOf(body.action) >= 0) {
     try { return json_(maintAction_(body)); }
-    catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now (' + String(x && x.message || x).slice(0, 200) + ').' })); }
+    catch (x) {
+      const adm = Array.isArray(body.roles) && body.roles.map(String).indexOf(ADMIN_ROLE_ID) >= 0;   // detail only for Admins
+      return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now' + (adm ? ' (' + String(x && x.message || x).slice(0, 200) + ')' : '') + '.' }));
+    }
   }
   if (['agmlist', 'agmadd', 'agmdel'].indexOf(body.action) >= 0) {
     try { return json_(agmAction_(body)); }
@@ -245,7 +248,7 @@ function savePost_(b) {
         if (free < 0) return fail('Trade Board is full (' + rows.length + ' rows).');
         const row = chk.row.slice();
         while (row.length < width) row.push('');
-        if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = (test ? TEST_TAG + ' ' : '') + String(b.postedBy || '').slice(0, 100);
+        if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = test ? TEST_TAG + ' ' + String(b.postedBy || '').slice(0, 100) : cellText_(b.postedBy);
         rowAt(free).setValues([row]);
       }
     }
@@ -258,6 +261,8 @@ function savePost_(b) {
 }
 
 function toOpt_(v) { return (v === '' || v == null) ? '' : Number(v); }
+// A name (Discord username) going into a sheet cell: never starts a formula. Sheets drops the leading ' itself.
+function cellText_(v, max) { const s = String(v == null ? '' : v).slice(0, max || 100); return /^[=+\-@]/.test(s) ? "'" + s : s; }
 
 // ---- Trade Board rows ------------------------------------------------------
 
@@ -356,7 +361,7 @@ function pasteTrades_(b, gm, fail, test) {
       const out = others.concat(rows.map(function (r) {
         const x = r.slice();
         while (x.length < width) x.push('');
-        if (BLOCK_BY_COL) x[BLOCK_BY_COL - 1] = (test ? TEST_TAG + ' ' : '') + by;
+        if (BLOCK_BY_COL) x[BLOCK_BY_COL - 1] = test ? TEST_TAG + ' ' + by : cellText_(by);
         return x;
       }));
       while (out.length < vals.length) out.push(new Array(width).fill(''));
@@ -495,7 +500,7 @@ function agmAction_(b) {
     const at = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
     const row = sh.getLastRow() + 1;
     sh.getRange(row, 1).setNumberFormat('@');            // keep the 18-digit id as text
-    sh.getRange(row, 1, 1, 4).setValues([[id, fr, String(b.postedBy || '').slice(0, 100), at]]);
+    sh.getRange(row, 1, 1, 4).setValues([[id, fr, cellText_(b.postedBy), at]]);
     SpreadsheetApp.flush();
     return reply();
   } finally {
@@ -968,8 +973,11 @@ function takeBackup_(ss, reason, by, protect) {
   sh.getRange(1, 1, rows.length, BACKUP_COLS).setValues(rows);
   if (sh.hideSheet) sh.hideSheet();
   SpreadsheetApp.flush();
-  backupSheets_(ss).slice(BACKUPS_KEEP).forEach(function (old) {
-    if (old.getName() !== protect && old.getName() !== name) ss.deleteSheet(old);
+  const all = backupSheets_(ss);
+  const maintKeep = all.map(readBackupMeta_).filter(function (m) { return m && m.reason === 'Maintenance switched on'; })[0];
+  all.slice(BACKUPS_KEEP).forEach(function (old) {
+    const n = old.getName();
+    if (n !== protect && n !== name && !(maintKeep && n === maintKeep.name)) ss.deleteSheet(old);
   });
   return readBackupMeta_(sh);
 }
@@ -999,6 +1007,7 @@ function restoreBackup_(ss, name, by) {
       const o = r.slice(0, width);
       while (o.length < width) o.push('');
       for (let j = 3; j <= 6 && j < width; j++) o[j] = toOpt_(o[j]);     // round, pick, to round, to pick are numbers
+      [0, 1, 2, 7].forEach(function (j) { if (j < width) o[j] = cellText_(o[j]); });
       return o;
     });
     bSh.getRange(rng.getRow(), rng.getColumn(), vals.length, width).setValues(vals);
@@ -1027,7 +1036,7 @@ function restoreBackup_(ss, name, by) {
     if (agms.length) {
       if (aSh.getMaxRows() < agms.length + 1) aSh.insertRowsAfter(aSh.getMaxRows(), agms.length + 1 - aSh.getMaxRows());
       aSh.getRange(2, 1, agms.length, 1).setNumberFormat('@');
-      aSh.getRange(2, 1, agms.length, 4).setValues(agms);
+      aSh.getRange(2, 1, agms.length, 4).setValues(agms.map(function (r) { return [r[0], cellText_(r[1]), cellText_(r[2]), r[3]]; }));
     }
   }
   SpreadsheetApp.flush();
@@ -1084,7 +1093,9 @@ function maintAction_(b) {
       if (!maintState_().on) return fail('Switch maintenance mode on first. A restore replaces the live Trade Board.');
       const r = restoreBackup_(ss, String(b.name || ''), by);
       if (r.error) return fail(r.error);
-    } else if (b.action !== 'prunerun') {
+    } else if (b.action === 'prunerun') {
+      if (b.force === true) takeBackup_(ss, 'Before cleanup (run anyway)', by);   // it skips the safety stop: keep an undo point
+    } else {
       return fail('Unknown action.');
     }
   } finally {
