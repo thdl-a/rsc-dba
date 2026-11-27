@@ -19,7 +19,7 @@
 const APP = {
   title: 'RSC Draft Board Analyzer',
   requireRole: true,                // member must have one of MGMT_ROLE_IDS
-  allowPost: true,                  // Trade Block saves go through /api/post
+  allowPost: true,                  // Trade Board saves go through /api/post
   passParams: ['force'],            // query params forwarded to Apps Script by /api/data
   who: 'Available to RSC Admins, Management, and appropriate staff members (Transactions, Numbers, etc.)',
   deniedNoServer: 'You are not in the RSC Discord server.',
@@ -259,7 +259,7 @@ async function apiPost(request, env, url, user, ctx) {
   try { body = JSON.parse(text); } catch (e) { body = null; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ postError: 'Bad request.' }, 400);
   delete body.key;
-  body.postedBy = user.u; // who made the change (recorded on the Trade Block)
+  body.postedBy = user.u; // who made the change (recorded on the Trade Board)
   const r = await callGas(env, '?key=' + encodeURIComponent(env.GAS_SECRET), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },

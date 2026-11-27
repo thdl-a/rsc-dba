@@ -2,13 +2,13 @@
  * RSC Draft Board – data endpoint for https://dba.rscna.workers.dev
  * Reads the Draft Board Analyzer sheet (hidden data tabs) and returns JSON to the
  * Cloudflare Worker, which handles Discord sign-in and serves the page. All views and
- * Trade Check run in the visitor's browser. The one write is the Trade Block: GMs post
- * LTF / LTA / LTU / LTD entries, saved to the Trade Block tab (see savePost_).
+ * Trade Check run in the visitor's browser. The one write is the Trade Board: GMs post
+ * LTF / LTA / LTU / LTD entries, saved to the Trade Board tab (see savePost_).
  *
  * URLs (append to the /exec URL):
  *   ?action=season                   public: {season} only (used by Lineups & Tryouts)
  *   ?action=data&key=GAS_SECRET      all data (add &force=1 for the Refresh button)
- *   POST ?key=GAS_SECRET             Trade Block save (JSON body, see savePost_)
+ *   POST ?key=GAS_SECRET             Trade Board save (JSON body, see savePost_)
  *   anything else without the key    {error:'unauthorized'}
  *
  * Deploy: Deploy > New deployment > Web app
@@ -33,8 +33,8 @@ const TAB_PICKS = 'Picks Data';     // A:H  Tier, Round, Pick #, Pick in round, 
 const TAB_TIERS = 'Tier Settings';  // A:E  Tier, Teams, Rounds, # of Picks, Rank
 const TAB_GMS   = 'Totals Calc';    // A #, B GM's Tier, C GM ... O Franchise
 const TAB_IMPORT = 'Import';        // B3 (optional) overrides the season label shown in the page header
-const TAB_BLOCK  = 'Trade Block';   // postings: GM, Type, Tier, Round, Pick #, To round, To pick
-const BLOCK_RANGE = 'A4:G303';      // posting rows on the Trade Block tab
+const TAB_BLOCK  = 'Trade Board';   // postings: GM, Type, Tier, Round, Pick #, To round, To pick (a tab still named 'Trade Block' also works)
+const BLOCK_RANGE = 'A4:G303';      // posting rows on the Trade Board tab
 const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
 const BLOCK_BY_COL = 8;             // column H: Discord username of whoever posted the row (0 = don't record)
 // Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
@@ -78,7 +78,9 @@ function doGet(e) {
   return json_(out);
 }
 
-// Trade Block saves arrive here from the Worker (POST ?key=..., JSON body).
+function blockSheet_(ss) { return ss.getSheetByName(TAB_BLOCK) || ss.getSheetByName('Trade Block'); }
+
+// Trade Board saves arrive here from the Worker (POST ?key=..., JSON body).
 function doPost(e) {
   const p = (e && e.parameter) || {};
   if (!authorized_(p.key)) return json_(JSON.stringify({ error: 'unauthorized' }));
@@ -117,7 +119,7 @@ function getSeason_() {
 }
 
 /**
- * Trade Block save. Body:
+ * Trade Board save. Body:
  *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick, postedBy}
  *     adds or removes ONE row, so a GM and their helpers never overwrite each other.
  *     postedBy = Discord username added by the Worker; saved in column BLOCK_BY_COL.
@@ -159,8 +161,8 @@ function savePost_(b) {
   if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
   try {
     const ss = SpreadsheetApp.openById(sheetId_());
-    const bSh = ss.getSheetByName(TAB_BLOCK);
-    if (!bSh) return fail('Trade Block tab not found.');
+    const bSh = blockSheet_(ss);
+    if (!bSh) return fail('Trade Board tab not found.');
     const rng = bSh.getRange(BLOCK_RANGE);
     const rows = rng.getDisplayValues();
     const width = Math.max(7, BLOCK_BY_COL);   // clearing a row also clears its Posted by cell
@@ -191,7 +193,7 @@ function savePost_(b) {
         })) return fail(gm + ' does not own a tradable ' + tier + ' round ' + round + (pick === '' ? '' : ' (' + pick + ')') + ' pick.');
         if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
           const free = rows.findIndex(function (r) { return !r.join('').trim(); });
-          if (free < 0) return fail('Trade Block is full (300 rows).');
+          if (free < 0) return fail('Trade Board is full (300 rows).');
           const row = [gm, type, tier, round, pick, toRound, toPick];
           while (row.length < width) row.push('');
           if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = String(b.postedBy || '').slice(0, 100);
@@ -343,10 +345,10 @@ function build_() {
 
   const season = readSeason_(ss);
 
-  // Trade Block postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
+  // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = [];
   try {
-    const bSh = ss.getSheetByName(TAB_BLOCK);
+    const bSh = blockSheet_(ss);
     if (bSh) bSh.getRange(BLOCK_RANGE).getDisplayValues().forEach(function (r) {
       const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
       if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);

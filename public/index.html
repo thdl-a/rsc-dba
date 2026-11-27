@@ -113,7 +113,7 @@ textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;backgrou
 .grid2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
 @media (max-width:1100px){.grid2{grid-template-columns:1fr}}
 h4{margin:0 0 6px;font-size:14px}
-/* Trade Block */
+/* Trade Board */
 .tbgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:16px;align-items:start}
 @media (max-width:1000px){.tbgrid{grid-template-columns:1fr}}
 .cols2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -154,7 +154,7 @@ tr.m-me td{background:#e3eefc}
 <script>
 (function(){
 'use strict';
-// Demo mode (/demo): sample data from demo-data.json; Trade Block changes stay in this browser.
+// Demo mode (/demo): sample data from demo-data.json; Trade Board changes stay in this browser.
 var DEMO = /^\/demo(\/|$)/.test(location.pathname);
 var STATE_KEY = DEMO ? 'rscdb_demo' : 'rscdb';
 // Data goes through the Worker on this site (it adds the Apps Script key and checks the sign-in).
@@ -162,7 +162,7 @@ var API_DATA = '/api/data', API_POST = '/api/post';
 
 // ---------- state ----------
 var TABS = [
-  ['tb','Trade Block'],['tc','Trade Check'],['pf','Pick Finder'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
+  ['tb','Trade Board'],['tc','Trade Check'],['pf','Pick Finder'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
 ];
 var S = {
   tab:'tb',
@@ -293,7 +293,7 @@ function showSaved(){
   } catch(e) { D = null; }
 }
 // ---------- demo mode ----------
-// demo-data.json has the same shape as getData() in Code.gs. Trade Block posts are kept in
+// demo-data.json has the same shape as getData() in Code.gs. Trade Board posts are kept in
 // this browser only (DEMO_POSTS); the Admin PIN for Clear is "demo".
 var DEMO_POSTS = 'rscdb_demo_posts', demoRaw = null;
 function demoLoad(){
@@ -394,11 +394,11 @@ function render(){
   persist();
 }
 
-// ---------- Trade Block ----------
+// ---------- Trade Board ----------
 var tbBusy = false, tbMsg = '', tbArm = false, tbPin = '', tbAdminOpen = false;
 var TYPES = [['LTF','Looking to trade for (LTF)'],['LTA','Looking to trade away (LTA)'],['LTU','Looking to trade up (LTU)'],['LTD','Looking to trade down (LTD)']];
 function ord(n){ n=+n; var s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
-var RW='Round'; // 'Rd' while drawing the Trade Block
+var RW='Round'; // 'Rd' while drawing the Trade Board
 function rt(t,r){ return ord(r)+' '+RW+' '+t; }                                   // 1st Round Master
 function fmt(t,r,picks){ return rt(t,r)+(picks&&picks.length?' ('+picks.join(', ')+')':''); } // 1st Round Master (7, 12)
 function tierRank(t){ return (D.tierBy[t]||{}).rank||0; }
@@ -574,7 +574,7 @@ function renderTB_(){
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
-// Trade Block saves: add/remove show instantly, then save in the background one at a time.
+// Trade Board saves: add/remove show instantly, then save in the background one at a time.
 // If the server rejects a save, that change is undone and the reason is shown.
 var tbQueue = [], tbRunning = false;
 function tbKey(p){ return [p.g,p.ty,p.t,p.r,p.k,p.tr,p.tk].join('|'); }

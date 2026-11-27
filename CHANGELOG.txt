@@ -187,3 +187,10 @@ PENDING / LATER
 - S28-update-steps.txt predates the Import B5/B6/B7 tab-name cells, Contracts Data
   allow-access step, season auto-detect and Trade Block reset (use Admin > Clear
   everyone's lists); needs a refresh.
+
+=====================================================================
+Nov 27, 2026
+=====================================================================
+- Trade Block renamed to Trade Board everywhere users see it (tab label, messages,
+  docs). Code.gs finds a sheet tab named 'Trade Board' or, as before, 'Trade Block',
+  so the sheet tab can be renamed whenever convenient.

@@ -81,7 +81,7 @@ LAYOUT.forEach(([name, teams, rounds]) => {
   }
 });
 
-// ---- Trade Block: [GM, Type, Tier, Round, Pick #, To round, To pick] ('' = any / same round)
+// ---- Trade Board: [GM, Type, Tier, Round, Pick #, To round, To pick] ('' = any / same round)
 const tradable = picks.filter((p) => !p[7]);
 const posts = [];
 const seen = new Set();
@@ -122,4 +122,4 @@ const data = {
 };
 
 writeFileSync(OUT, JSON.stringify(data));
-console.log(`Wrote ${OUT}: ${tiers.length} tiers, ${gms.length} GMs, ${picks.length} picks, ${posts.length} Trade Block posts`);
+console.log(`Wrote ${OUT}: ${tiers.length} tiers, ${gms.length} GMs, ${picks.length} picks, ${posts.length} Trade Board posts`);
