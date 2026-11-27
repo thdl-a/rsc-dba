@@ -98,7 +98,7 @@ function doPost(e) {
   if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
   if (['maint', 'adminstate', 'maintset', 'backupnow', 'restore', 'prunerun'].indexOf(body.action) >= 0) {
     try { return json_(maintAction_(body)); }
-    catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now.' })); }
+    catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now (' + String(x && x.message || x).slice(0, 200) + ').' })); }
   }
   if (['agmlist', 'agmadd', 'agmdel'].indexOf(body.action) >= 0) {
     try { return json_(agmAction_(body)); }
@@ -1068,7 +1068,11 @@ function maintAction_(b) {
       if (b.on === true) {
         if (!maintState_().on) {
           props.setProperty('MAINT', JSON.stringify({ by: by, at: utcStamp_() }));      // flag first: no save can slip in after the backup
-          takeBackup_(ss, 'Maintenance switched on', by);
+          try { takeBackup_(ss, 'Maintenance switched on', by); }
+          catch (e) {   // no backup, no maintenance: put the site back and say why
+            props.deleteProperty('MAINT');
+            return fail('Maintenance was NOT switched on because the backup failed: ' + String(e && e.message || e));
+          }
         }
         return state();
       }

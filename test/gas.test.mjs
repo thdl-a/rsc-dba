@@ -911,3 +911,14 @@ test('AGM check: off does nothing; enforce with an unreadable contracts sheet sa
   assert.equal(enf.api.resolveWho_('777', [enf.AGM, 'ROLE_ART']).canPost, true);
   assert.equal(chkRows(enf), null);                                  // an unreadable sheet is not a mismatch
 });
+
+test('maintenance: if the backup fails, maintenance is NOT left on and the Admin is told why', () => {
+  const w = world();
+  const real = w.book.insertSheet.bind(w.book);
+  w.book.insertSheet = () => { throw new Error('Service error: Spreadsheets'); };
+  const out = mcall(w, { action: 'maintset', on: true });
+  assert.match(out.postError, /NOT switched on.*Service error/);
+  assert.equal(mcall(w, { action: 'maint' }).maintenance, false);
+  w.book.insertSheet = real;
+  assert.equal(mcall(w, { action: 'maintset', on: true }).maint.on, true);
+});

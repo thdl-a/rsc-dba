@@ -746,6 +746,7 @@ function mtSection(){
     '<div class="note">Takes the site offline for everyone except Admins, so updates can be pushed. Nothing is deleted, and saves are paused. A backup is taken when it goes on.</div>'+
     (mt.owner ? '' : '<div class="note">Only the maintenance owner can switch maintenance mode or restore a backup. Other Admins can still back up, run the cleanup, and see the site.</div>')+
     '<div class="controls" style="margin-top:8px"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mtBox"'+(mt.on?' checked':'')+(mt.busy||!mt.loaded||!mt.owner?' disabled':'')+'><span>Maintenance mode is <b>'+(mt.on?'ON':'off')+'</b>'+(mt.on&&mt.by?' (since '+esc(mt.at)+', by '+esc(mt.by)+')':'')+'</span></label></div>';
+  if (mt.msg) h += '<div class="banner warn" style="margin-top:8px">'+esc(mt.msg)+'</div>';
   if (mt.ask) {
     h += '<div class="banner warn" style="margin-top:8px">'+(mt.ask==='on' ?
         '<b>Switch maintenance ON?</b> Everyone except Admins will see a “back soon” page and nobody can save. A backup is taken first.' :
@@ -767,7 +768,6 @@ function mtSection(){
     (mt.prune && /sheet problem/.test(mt.prune.aborted||'') ? '<button data-act="mtpruneforce"'+(mt.busy?' disabled':'')+'>Run anyway (skip the safety stop)</button>' : '')+'</div>'+
     '<div class="note">Removes Trade Board posts for picks the GM no longer owns. It also runs by itself about every 15 minutes, after maintenance, and after a restore.</div>';
   if (mt.prune) h += '<div class="note" id="mtPrune">'+esc(mtPruneText())+'</div>';
-  if (mt.msg) h += '<div class="note" id="mtMsg">'+esc(mt.msg)+'</div>';
   return h;
 }
 
