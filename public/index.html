@@ -129,16 +129,21 @@ tr.m-one td{background:var(--warnBg)}
 tr.m-me td{background:#e3eefc}
 @media (prefers-color-scheme: dark){ :root:not([data-theme=light]) tr.m-me td{background:#1d2b3d} }
 :root[data-theme=dark] tr.m-me td{background:#1d2b3d}
+#who{display:inline-flex;gap:8px;align-items:center}
+#who:empty{display:none}
+#who a{color:var(--headInk)}
+.demo-badge{background:var(--accent);color:#111;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
 </style>
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over" onclick="try{localStorage.removeItem('rscdb')}catch(e){}"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Draft Board Analyzer</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Draft Board Analyzer</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated">–</span>
     <button id="themeBtn" title="Switch between Auto, Light and Dark">Theme: Auto</button>
     <button id="refreshBtn" title="Re-read the sheet">↻ Refresh</button>
+    <span id="who"></span>
   </div>
 </header>
 <div id="checks" class="hidden"></div>
@@ -149,6 +154,9 @@ tr.m-me td{background:#e3eefc}
 <script>
 (function(){
 'use strict';
+// Demo mode (/demo): sample data from demo-data.json; Trade Block changes stay in this browser.
+var DEMO = /^\/demo(\/|$)/.test(location.pathname);
+var STATE_KEY = DEMO ? 'rscdb_demo' : 'rscdb';
 var API_URL = 'https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9yhMGfrt48XIa_IlapHrd_8kTC5KL-AE8xLMZpHzSblf/exec';
 
 // ---------- state ----------
@@ -169,8 +177,8 @@ var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false
 var AUTO_MS = 120000;  // auto refresh every 2 min while visible and active
 var IDLE_MS = 1800000; // stop auto refresh after 30 min with no activity
 
-try { var saved = JSON.parse(localStorage.getItem('rscdb') || 'null'); if (saved) merge(S, saved); } catch(e) {}
-function persist(){ try { localStorage.setItem('rscdb', JSON.stringify(S)); } catch(e) {} }
+try { var saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); if (saved) merge(S, saved); } catch(e) {}
+function persist(){ try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch(e) {} }
 function merge(t,s){ for (var k in s) if (t.hasOwnProperty(k)) { if (t[k] && typeof t[k]==='object' && !Array.isArray(t[k])) merge(t[k],s[k]); else t[k]=s[k]; } }
 
 // ---------- helpers ----------
@@ -253,7 +261,9 @@ function load(force){
     $('refreshBtn').disabled = false; $('refreshBtn').textContent = '↻ Refresh';
     fail(err);
   };
-  if (typeof google !== 'undefined' && google.script && google.script.run) {
+  if (DEMO) {
+    demoLoad().then(ok, bad);
+  } else if (typeof google !== 'undefined' && google.script && google.script.run) {
     google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getData(!!force);
   } else {
     fetch(API_URL + '?action=data' + (force ? '&force=1' : ''))
@@ -262,7 +272,7 @@ function load(force){
   }
 }
 // keep the last good data in this browser so the next visit shows it instantly
-var DATA_KEY = 'rscdb_data';
+var DATA_KEY = DEMO ? 'rscdb_demo_data' : 'rscdb_data';
 function remember(json){ try { localStorage.setItem(DATA_KEY, json); } catch(e) {} }
 function showSaved(){
   try {
@@ -271,6 +281,40 @@ function showSaved(){
     fixState(); renderHeader(); renderTabs(); render();
   } catch(e) { D = null; }
 }
+// ---------- demo mode ----------
+// demo-data.json has the same shape as getData() in Code.gs. Trade Block posts are kept in
+// this browser only (DEMO_POSTS); the Admin PIN for Clear is "demo".
+var DEMO_POSTS = 'rscdb_demo_posts', demoRaw = null;
+function demoLoad(){
+  return fetch('demo-data.json', {cache:'no-cache'})
+    .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(raw){
+      try { var p = JSON.parse(localStorage.getItem(DEMO_POSTS) || 'null'); if (Array.isArray(p)) raw.posts = p; } catch(e) {}
+      raw.builtAt = Date.now();
+      demoRaw = raw;
+      return JSON.stringify(raw);
+    });
+}
+function demoSave(b){
+  var fail = function(m){ return JSON.stringify({postError:m}); };
+  if (!demoRaw) return fail('Demo data is not loaded yet.');
+  var o = function(v){ return (v===''||v==null) ? '' : +v; };
+  var posts = demoRaw.posts.slice();
+  if (b.action==='clear') {
+    if (String(b.pin||'')!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
+    posts = posts.filter(function(r){ return b.gm && String(r[0])!==String(b.gm); });
+  } else {
+    var row = [String(b.gm), b.type, String(b.tier), +b.round, o(b.pick), o(b.toRound), o(b.toPick)], key = row.join('|');
+    var same = function(r){ return r.join('|')===key; };
+    if (b.action==='add') { if (!b.gm || !b.tier || !b.round) return fail('GM, tier and round are required.'); if (!posts.some(same)) posts.push(row); }
+    else if (b.action==='del') posts = posts.filter(function(r){ return !same(r); });
+    else return fail('Unknown action.');
+  }
+  demoRaw.posts = posts; demoRaw.builtAt = Date.now();
+  try { localStorage.setItem(DEMO_POSTS, JSON.stringify(posts)); } catch(e) {}
+  return JSON.stringify(demoRaw);
+}
+
 function fail(err){
   var msg = esc(err && err.message || err);
   if (!D) $('view').innerHTML = '<div class="banner bad">Could not load the draft board: '+msg+'. Try Refresh in a minute.</div>';
@@ -510,7 +554,7 @@ function renderTB_(){
   var ad = '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
     '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
     '<label>Admin PIN<input type="password" id="tbPin" autocomplete="off" inputmode="numeric" style="width:120px" value="'+esc(tbPin)+'"></label>'+
-    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button></div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+'</details>';
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+'</details>';
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
@@ -563,7 +607,9 @@ function tbNext(){
     tbBusy = false; render(); done();
   };
   var bad = function(err){ reject('Save failed: '+(err && err.message || err)); };
-  if (typeof google !== 'undefined' && google.script && google.script.run) {
+  if (DEMO) {
+    setTimeout(function(){ ok(demoSave(body)); }, 150);
+  } else if (typeof google !== 'undefined' && google.script && google.script.run) {
     google.script.run.withSuccessHandler(ok).withFailureHandler(bad).savePost(JSON.stringify(body));
   } else {
     fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)})
@@ -864,6 +910,7 @@ document.addEventListener('input', function(e){
 });
 document.addEventListener('click', function(e){
   lastActivity = Date.now();
+  if (e.target.closest && e.target.closest('#home')) { try { localStorage.removeItem(STATE_KEY); } catch(x) {} return; }  // start over
   var el = e.target.closest('button,th[data-sort]');
   if (!el) return;
   if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); return; }
@@ -901,6 +948,7 @@ document.addEventListener('visibilitychange', function(){
   if (!document.hidden) { lastActivity = Date.now(); if (Date.now()-lastLoad >= AUTO_MS) load(false); }
 });
 
+if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Changes stay in this browser.">Demo – sample data</span>';
 renderTabs();
 showSaved();
 load(false);
