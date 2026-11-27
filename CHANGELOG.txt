@@ -251,7 +251,8 @@ Nov 27, 2026 - Player trades in Trade Check
 =====================================================================
 - Trade Check has "+ Add player" on each side: type a player from that GM's roster (rostered players on the
   contracts sheet), pick the destination team (the other GM's teams; the same-tier team is filled in when there is one).
-- The Discord summary reads "<player> to <team>" under the GM who receives. In the box it shows the player's name;
-  when you press Copy it asks the server for the player's Discord id and copies "<@id> to <team>" so Discord pings them.
-  The Discord ids are never part of the board data; they are looked up only on Copy (Apps Script action 'mentions').
+- The summary reads "<@discord id> to <team>" under the GM who receives. The player field is typable and offers every
+  Rostered or Free Agent player on the contracts sheet (any team). When a player is picked, the page asks the server for that
+  one Discord id (MMS tab, matched by RSC ID; Apps Script action 'mentions'); no link = the name is used and a note says so.
+  Discord ids are never part of the cached board data.
 - Data: getData() now has "players": [player, GM, team, tier, RSC ID]. Needs the Contracts tab columns A, B, C, D, G, J.

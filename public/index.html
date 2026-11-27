@@ -1001,8 +1001,21 @@ function curSeason(){ var m = /S(\d+)/i.exec(D.season||''); return m ? 'S'+m[1] 
 function sumLabel(gm, season, r, t){ return gm+"'s "+(season?season+' ':'')+ord(r)+' Round '+t; }
 function futLabel(L){ return sumLabel(L.g, nextSeason(), L.r, L.t); }
 function tradable(gm){ return D.picks.filter(function(p){ return p.w===gm && !p.k; }); }
-var tcPlayerLines = [];   // player lines of the current summary: {id, name, to, line} (for the Discord mentions on Copy)
-function playersOf(gm){ return D.players.filter(function(p){ return p.g===gm; }).sort(function(a,b){ return a.n.toLowerCase()<b.n.toLowerCase()?-1:1; }); }
+function allPlayers(){ if (!D._pl) D._pl = D.players.slice().sort(function(a,b){ return a.n.toLowerCase()<b.n.toLowerCase()?-1:1; }); return D._pl; }
+// Discord ids for the players in the summary: id -> '<discord id>' | '' (no link) | null (asking). Asked one pick at a time; never cached with the board data.
+var tcMention = {};
+function tcAsk(ids){
+  ids = ids.filter(function(id){ return id && tcMention[id]===undefined; });
+  if (!ids.length) return;
+  if (DEMO) { ids.forEach(function(id){ tcMention[id]=''; }); return; }
+  ids.forEach(function(id){ tcMention[id]=null; });
+  fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'mentions', ids:ids})}).then(apiText).then(function(j){
+    var o = {}; try { o = JSON.parse(j); } catch(e) {}
+    if (!o.mentions) { ids.forEach(function(id){ delete tcMention[id]; }); tcMention.err = true; }
+    else ids.forEach(function(id){ tcMention[id] = o.mentions[id] || ''; });
+    if (S.tab==='tc') render();
+  }, function(){ ids.forEach(function(id){ delete tcMention[id]; }); tcMention.err = true; if (S.tab==='tc') render(); });
+}
 function lineCheck(side, i){
   var L = S.tc[side][i], gm = side==='A'?S.tc.a:S.tc.b;
   if (L.pl) {
@@ -1011,10 +1024,10 @@ function lineCheck(side, i){
     if (!gm) return {s:'Pick the GM first',ok:false};
     if (!other) return {s:'Pick the other GM first',ok:false};
     if (!L.n || !L.to) return {s:'Fill Player and Team',ok:false};
-    var pp = D.players.filter(function(p){ return p.n===L.n && p.g===gm; })[0];
-    if (!pp) return {s:'Not on '+gm+'’s roster',ok:false};
+    var pp = D.players.filter(function(p){ return p.n===L.n; })[0];
+    if (!pp) return {s:'Not a player on the contracts sheet',ok:false};
     if (!(D.teamsOf[other]||[]).some(function(x){ return x.tm===L.to; })) return {s:'Not a team of '+other,ok:false};
-    for (var q=0;q<i;q++){ if (S.tc[side][q].pl && S.tc[side][q].n===L.n) return {s:'Duplicate player',ok:false}; }
+    for (var q=0;q<2;q++){ var sd2 = q?'B':'A'; for (var j2=0;j2<S.tc[sd2].length;j2++){ if (sd2===side && j2===i) { q=9; break; } if (S.tc[sd2][j2].pl && S.tc[sd2][j2].n===L.n) return {s:'Duplicate player',ok:false}; } }
     return {s:'OK',ok:true,pl:L};
   }
   if (L.f) {
@@ -1053,10 +1066,8 @@ function renderSide(side){
     if (L.pl) {
       var otherGm = side==='A'?S.tc.b:S.tc.a;
       var teams = (D.teamsOf[otherGm]||[]).map(function(x){ return [x.tm, x.tm+' ('+x.t+')']; });
-      var dl = 'pl-'+side+'-'+i;
       h += '<div class="line fut">'+
-        '<span><input type="text" list="'+dl+'" data-plin="'+side+'.'+i+'" value="'+esc(L.q!=null?L.q:L.n)+'" placeholder="Type a player" autocomplete="off" spellcheck="false" title="Type to search this GM’s players">'+
-        '<datalist id="'+dl+'">'+playersOf(gm).map(function(p){ return '<option value="'+esc(p.n)+'">'+esc(p.t)+'</option>'; }).join('')+'</datalist></span>'+
+        '<input type="text" list="pl-all" data-plin="'+side+'.'+i+'" value="'+esc(L.q!=null?L.q:L.n)+'" placeholder="Type a player" autocomplete="off" spellcheck="false" title="Type to search every player on the contracts sheet">'+
         '<select data-line="'+side+'.'+i+'.to" title="Destination team">'+opts(teams,L.to,'To team')+'</select>'+
         '<span></span>'+
         '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
@@ -1091,10 +1102,10 @@ function renderTC(){
     '<button data-act="swap">⇄ Swap sides</button><button data-act="reset">Clear trade</button>'+
     '<span class="note">Dropdowns list only tradable picks (owned, not keepers). Checks re-run on every data refresh.</span></div>';
   if (a && b && a===b) h += '<div class="banner bad">Side A and Side B are the same GM.</div>';
+  if (D.players.length) h += '<datalist id="pl-all">'+allPlayers().map(function(p){ return '<option value="'+esc(p.n)+'" label="'+esc((p.tm||'Free agent')+(p.t?' · '+p.t:''))+'"></option>'; }).join('')+'</datalist>';
   h += '<div class="sides">'+renderSide('A')+renderSide('B')+'</div>';
 
   // summary
-  tcPlayerLines = [];
   var okA=[], okB=[], futA=[], futB=[], plA=[], plB=[], problems=0, lines=0;
   ['A','B'].forEach(function(s){ S.tc[s].forEach(function(L,i){ var c=lineCheck(s,i); if (c.empty) return; lines++; if (!c.ok) problems++; else if (c.pl) (s==='A'?plA:plB).push(c.pl); else if (c.fut) (s==='A'?futA:futB).push(c.L); else (s==='A'?okA:okB).push(c.p); }); });
   var rows = '', tot = {ab:0,aa:0,bb:0,ba:0};
@@ -1132,10 +1143,17 @@ function renderTC(){
     lesser(a, okA, b, okB, futB.concat(plB)); lesser(b, okB, a, okA, futA.concat(plA));
     if (flags.length) h += '<div class="banner warn" style="margin-top:12px"><b>Check this trade:</b><ul>'+flags.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul></div>';
     var srt = function(x,y){ return tierRank(y.t)-tierRank(x.t) || (+x.p)-(+y.p); };
-    var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel), pls.map(function(L){ return L.n+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
-    tcPlayerLines = plA.concat(plB).map(function(L){ var pp = D.players.filter(function(p){ return p.n===L.n; })[0]; return {id:pp?pp.id:'', name:L.n, to:L.to, line:L.n+' to '+L.to}; }).filter(function(x){ return x.id; });
+    var recv = function(sender, cur, fut, pls){ var l = cur.slice().sort(srt).map(function(p){ return sumLabel(sender, curSeason(), p.r, p.t); }).concat(fut.map(futLabel), pls.map(function(L){ return plName(L)+' to '+L.to; })); return l.length ? l.join('\n') : '(nothing)'; };
+    var plAll = plA.concat(plB), plId = function(L){ var pp = D.players.filter(function(p){ return p.n===L.n; })[0]; return pp ? pp.id : ''; };
+    var plName = function(L){ var m = tcMention[plId(L)]; return m ? '<@'+m+'>' : L.n; };
+    tcAsk(plAll.map(plId));
+    var plWait = plAll.some(function(L){ return tcMention[plId(L)]===null; });
+    var plMiss = plAll.filter(function(L){ return tcMention[plId(L)]===''; }).map(function(L){ return L.n; });
     var txt = a+' receives:\n'+recv(b,okB,futB,plB)+'\n\n'+b+' receives:\n'+recv(a,okA,futA,plA);
-    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>';
+    h += '<h4 style="margin-top:18px">Trade summary for Discord</h4><textarea id="tradeTxt" readonly rows="'+(txt.split('\n').length+1)+'">'+esc(txt)+'</textarea><div style="margin-top:6px"><button class="primary" data-act="copy">Copy</button> <span class="note" id="copyNote"></span></div>'+
+      (plWait ? '<div class="note" style="margin-top:6px">Looking up Discord names…</div>' : '')+
+      (plMiss.length ? '<div class="note" style="margin-top:6px">No Discord link for '+esc(plMiss.join(', '))+(DEMO?' (the demo has no Discord ids)':'')+' (the name is used instead).</div>' : '')+
+      (tcMention.err ? '<div class="note" style="margin-top:6px">Could not look up Discord names just now; names are shown.</div>' : '');
   }
   return h;
 }
@@ -1299,9 +1317,9 @@ document.addEventListener('toggle', function(e){ if (e.target.dataset && e.targe
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.dataset.plin) {
-    var pb = el.dataset.plin.split('.'), PL = S.tc[pb[0]][+pb[1]], pgm = pb[0]==='A'?S.tc.a:S.tc.b, pog = pb[0]==='A'?S.tc.b:S.tc.a;
+    var pb = el.dataset.plin.split('.'), PL = S.tc[pb[0]][+pb[1]], pog = pb[0]==='A'?S.tc.b:S.tc.a;
     PL.q = el.value;
-    var hit = playersOf(pgm).filter(function(p){ return p.n.toLowerCase()===el.value.trim().toLowerCase(); })[0];
+    var hit = allPlayers().filter(function(p){ return p.n.toLowerCase()===el.value.trim().toLowerCase(); })[0];
     if (hit && hit.n!==PL.n) {
       PL.n = hit.n; PL.q = hit.n;
       var tl2 = D.teamsOf[pog]||[], d2 = tl2.filter(function(x){ return x.t===hit.t; })[0];
@@ -1354,23 +1372,13 @@ document.addEventListener('click', function(e){
   else if (act==='copy') {
     var ta=$('tradeTxt'), note=$('copyNote');
     var send=function(txt, extra){
-      var done=function(){ note.textContent='Copied.'+(extra||''); }, manual=function(){ ta.focus(); ta.select(); note.textContent='Press Ctrl/Cmd+C to copy (names only).'; };
+      var done=function(){ note.textContent='Copied.'+(extra||''); }, manual=function(){ ta.focus(); ta.select(); note.textContent='Press Ctrl/Cmd+C to copy.'; };
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, manual);
         else manual();
       } catch(x){ manual(); }
     };
-    // Players are shown by name; the copied text mentions them (<@discord id>) so Discord pings them.
-    var pls = tcPlayerLines;
-    if (!pls.length || DEMO) { send(ta.value, pls.length && DEMO ? ' (the demo has no Discord ids, so names only)' : ''); return; }
-    note.textContent='Looking up Discord names…';
-    fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'mentions', ids:pls.map(function(x){return x.id;})})}).then(apiText).then(function(j){
-      var o = {}; try { o = JSON.parse(j); } catch(e) {}
-      var m = o.mentions || {}, txt = ta.value, miss = [];
-      pls.forEach(function(x){ if (m[x.id]) txt = txt.split(x.line).join('<@'+m[x.id]+'> to '+x.to); else miss.push(x.name); });
-      send(txt, miss.length ? ' No Discord link for: '+miss.join(', ')+' (name used).' : '');
-    }, function(){ send(ta.value, ' Could not look up Discord names, names only.'); });
-    return;
+    send(ta.value);
   }
 });
 

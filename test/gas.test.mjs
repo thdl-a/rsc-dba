@@ -454,11 +454,12 @@ function withPlayers(w) {
   ]);
 }
 
-test('getData lists rostered players with their Draft Board GM, team, tier and RSC ID (no Discord ids)', () => {
+test('getData lists rostered and free-agent players with their Draft Board GM (blank when none), team, tier and RSC ID (no Discord ids)', () => {
   const w = world(); withPlayers(w);
   const raw = w.api.getData(false);
   const d = JSON.parse(raw);
-  assert.deepEqual(d.players, [['@MV | Cam', 'Alpha', 'Nighthawks', 'Master', 'RSC7'], ['Court Jester', 'ArcFives', 'Jesters', 'Rival', 'RSC9']]);
+  assert.deepEqual(d.players, [['@MV | Cam', 'Alpha', 'Nighthawks', 'Master', 'RSC7'], ['Free Guy', 'Alpha', 'Artists', 'Rival', 'RSC8'],
+    ['Court Jester', 'ArcFives', 'Jesters', 'Rival', 'RSC9'], ['Lost Soul', '', 'Ghosts', 'Rival', 'RSC10']]);   // 'GM (Unsigned)' is left out
   assert.ok(!/111|222|333/.test(JSON.stringify(d.players)));
 });
 

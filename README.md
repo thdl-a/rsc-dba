@@ -58,7 +58,7 @@ The Worker adds the Discord id and roles to every save, so the browser cannot cl
 
 ## Trade Check: players
 
-Each side has **+ Add player**: type a name from that GM's roster (Rostered players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier), then pick the destination team. The summary line is `Player to Team`. The box shows the name; **Copy** swaps it for `<@discord id>` so Discord pings the player. Discord ids come from the `MMS` tab on request (Apps Script action `mentions`) and are never in the cached board data.
+Each side has **+ Add player**: type any player's name (Rostered and Free Agent players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier) and pick the destination team (a team of the other GM). The summary line is `<@discord id> to Team`: when a player is picked, the page asks the server (Apps Script action `mentions`) for that one player's Discord id from the `MMS` tab, matched by RSC ID. The field keeps showing the name. If a player has no Discord link the name is used and a note says so. Discord ids are never in the cached board data.
 
 ## Demo mode
 
