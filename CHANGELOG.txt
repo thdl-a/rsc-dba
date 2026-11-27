@@ -288,3 +288,14 @@ Nov 27, 2026 - Trade summary wording (current picks)
 =====================================================================
 - Current-season picks read "1st Round Rival (14)": no GM name, no season, pick number in brackets.
   Future picks keep "dyl's S29 2nd Round Rival" (GM, next season, no number because it is not known yet).
+
+=====================================================================
+Nov 27, 2026 - Admin tab, manually added Assistant GMs
+=====================================================================
+- New Admin tab (Admin role only). The Admin tools (Clear, edit anyone's Notes, Test mode) moved there from
+  the Trade Board.
+- Assistant GMs added manually: an Admin enters a Discord ID and picks a franchise. That person can then post
+  and edit Notes for the franchise's GM without the Discord roles. Up to 2 per franchise; Remove asks to click
+  again. Stored on a "Manual AGMs" sheet tab (created automatically). Only the Admin role can change it
+  (checked on the server).
+- Needs the Apps Script update (Code.gs) to be deployed.

@@ -591,3 +591,82 @@ test('cleanup: previewPrune logs what would go and deletes nothing', () => {
   assert.ok(w.Logger.lines.some((l) => /preview, nothing deleted/.test(l) && /Bravo LTA Rival round 1/.test(l)));
   assert.equal(w.props.PRUNE_PICKS, undefined);
 });
+
+// ---- manual Assistant GMs (Admin tab) ---------------------------------------------------------------
+const AGM_ROLE = '400098106307248129';
+const agmCall = (w, body, who = { discordId: '444', roles: [ADMIN], postedBy: 'admin1' }, key = 'gas-key') =>
+  JSON.parse(w.api.doPost({ parameter: { key }, postData: { contents: JSON.stringify(Object.assign({}, who, body)) } }).text);
+const ID1 = '555555555555555551', ID2 = '555555555555555552', ID3 = '555555555555555553';
+
+test('manual AGM: an Admin lists a Discord ID with a franchise, and that person can then post for the franchise GM', () => {
+  const w = world();
+  assert.equal(w.api.resolveWho_(ID1, []).canPost, false);
+  const out = agmCall(w, { action: 'agmadd', agmId: ID1, franchise: 'Art Club' });
+  assert.deepEqual(out.agms.map((x) => [x.id, x.franchise, x.by]), [[ID1, 'Art Club', 'admin1']]);
+  const who = w.api.resolveWho_(ID1, []);
+  assert.equal(who.canPost, true); assert.equal(who.gm, 'Alpha'); assert.equal(who.franchise, 'Art Club'); assert.equal(who.how, 'agm'); assert.equal(who.admin, false);
+  const post = JSON.parse(w.api.savePost_({ action: 'add', gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 2, discordId: ID1, roles: [] }));
+  assert.ok(!post.postError, post.postError);
+  assert.match(w.api.resolveWho_(ID1, []).why, /^$/);
+  const other = JSON.parse(w.api.savePost_({ action: 'add', gm: 'Bravo', type: 'LTA', tier: 'Master', round: 1, discordId: ID1, roles: [] }));
+  assert.match(other.postError, /only post for Alpha/);
+  assert.equal(w.book.getSheetByName('Manual AGMs').cells[1][0], ID1);       // stored as text, all digits kept
+});
+
+test('manual AGM: only the Admin role can list, add or remove', () => {
+  const w = world();
+  agmCall(w, { action: 'agmadd', agmId: ID1, franchise: 'Art Club' });
+  for (const who of [{ discordId: '111', roles: [] }, { discordId: '111', roles: [AGM_ROLE] }, { discordId: ID1, roles: [] }]) {
+    for (const body of [{ action: 'agmlist' }, { action: 'agmadd', agmId: ID2, franchise: 'Art Club' }, { action: 'agmdel', agmId: ID1 }]) {
+      const out = agmCall(w, body, who);
+      assert.match(out.postError || '', /Admins only/, JSON.stringify([who, body]));
+    }
+  }
+  assert.equal(agmCall(w, { action: 'agmlist' }).agms.length, 1);       // nothing changed
+  assert.equal(agmCall(w, { action: 'agmlist' }, undefined, 'wrong').error, 'unauthorized');
+});
+
+test('manual AGM: the id and franchise are checked', () => {
+  const w = world();
+  const add = (agmId, franchise) => agmCall(w, { action: 'agmadd', agmId, franchise });
+  assert.match(add('12345', 'Art Club').postError, /17 to 19 digits/);
+  assert.match(add('1.2345E+17', 'Art Club').postError, /17 to 19 digits/);
+  assert.match(add(' ', 'Art Club').postError, /17 to 19 digits/);
+  assert.match(add(ID1, 'Nowhere FC').postError, /Choose a franchise/);
+  assert.match(add(ID1, '').postError, /Choose a franchise/);
+  assert.equal(add(ID1, 'art club').agms[0].franchise, 'Art Club');      // saved with the Draft Board spelling
+  assert.match(add(ID1, 'Buggin Out').postError, /already listed \(Art Club\)/);
+  assert.equal(agmCall(w, { action: 'agmlist' }).agms.length, 1);
+});
+
+test('manual AGM: at most 2 per franchise; removing one frees a slot', () => {
+  const w = world();
+  const add = (agmId, franchise) => agmCall(w, { action: 'agmadd', agmId, franchise });
+  assert.equal(add(ID1, 'Art Club').agms.length, 1);
+  assert.equal(add(ID2, 'Art Club').agms.length, 2);
+  assert.match(add(ID3, 'Art Club').postError, /already has 2 Assistant GMs/);
+  assert.equal(add(ID3, 'Buggin Out').agms.length, 3);                  // another franchise is fine
+  assert.deepEqual(agmCall(w, { action: 'agmdel', agmId: ID1 }).agms.map((x) => x.id), [ID2, ID3]);
+  assert.equal(add(ID1, 'Art Club').agms.length, 3);
+  assert.match(agmCall(w, { action: 'agmdel', agmId: '555555555555555599' }).postError, /not on the list/);
+  assert.equal(w.api.resolveWho_(ID2, []).gm, 'Alpha');
+  assert.equal(w.api.resolveWho_(ID3, []).gm, 'Bravo');
+  agmCall(w, { action: 'agmdel', agmId: ID2 });
+  assert.equal(w.api.resolveWho_(ID2, []).canPost, false);              // removed: no more access
+});
+
+test('manual AGM: a listed franchise that is no longer on the Draft Board cannot post, and says why', () => {
+  const w = world();
+  agmCall(w, { action: 'agmadd', agmId: ID1, franchise: 'Art Club' });
+  w.book.getSheetByName('Manual AGMs').cells[1][1] = 'Renamed Club';
+  const who = w.api.resolveWho_(ID1, []);
+  assert.equal(who.canPost, false);
+  assert.match(who.why, /Renamed Club.*not found on the Draft Board/);
+});
+
+test('manual AGM: GMs and role-based AGMs keep working, and a missing tab is fine', () => {
+  const w = world();
+  assert.equal(w.book.getSheetByName('Manual AGMs'), null);
+  assert.equal(w.api.resolveWho_('111', []).gm, 'Alpha');                // a GM
+  assert.equal(agmCall(w, { action: 'agmlist' }).agms.length, 0);
+});

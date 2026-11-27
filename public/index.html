@@ -396,6 +396,7 @@ function fail(err){
 // reset selectors whose value no longer exists (tier removed, GM gone)
 function fixState(){
   var tn = D.tierNames;
+  if (S.tab==='ad' && ME && !ME.admin) S.tab = 'tb';
   if (tn.indexOf(S.pf.tier)<0) S.pf.tier = tn[0]||'';
   var rr = D.tierBy[S.pf.tier] ? D.tierBy[S.pf.tier].rounds : 1;
   if (!(S.pf.round>=1 && S.pf.round<=rr)) S.pf.round = 1;
@@ -440,12 +441,13 @@ function renderChecks(){
   }
   el.innerHTML = h; el.className = h ? '' : 'hidden';
 }
+function tabList(){ return TABS.concat(ME && ME.admin ? [['ad','Admin']] : []); }
 function renderTabs(){
-  $('tabs').innerHTML = TABS.map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('');
+  $('tabs').innerHTML = tabList().map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('');
 }
 function render(){
   if (!D) return;
-  var f = {tb:renderTB, pf:renderPF, tc:renderTC, gp:renderGP, pbt:renderPBT, tp:renderTP}[S.tab] || renderPF;
+  var f = {tb:renderTB, pf:renderPF, tc:renderTC, gp:renderGP, pbt:renderPBT, tp:renderTP, ad:renderAD}[S.tab] || renderPF;
   $('view').innerHTML = f();
   if (S.tab==='pbt') sizePBT();
   persist();
@@ -628,12 +630,73 @@ function renderTB_(){
         (me?'<td>'+(r.g===me?'You':r.m?esc(r.m.label):'')+'</td>':'')+'</tr>';
     }).join('')+'</tbody></table></div>' : '<div class="note">Nothing posted'+(B.bt!=='All'||B.br!=='All'||B.bg!=='All'?' for these filters':'')+' yet.</div>';
 
-  // admin
-  var ad = !(ME && ME.admin) ? '' : '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
-    '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
-    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</details>';
+  return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>');
+}
 
-  return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
+
+// ---------- Admin tab (Admin role only) ----------
+// Trade Board tools (clear, edit anyone's Notes, test mode) and the manually added Assistant GMs.
+function adminTools(){
+  return '<div data-admin="1"><div class="controls">'+
+    '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+'</div>'+
+    (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</div>';
+}
+// Manual Assistant GMs: a Discord ID + franchise. At most 2 per franchise (the server enforces it).
+var agmState = {list:null, busy:false, loading:false, msg:'', id:'', fr:'', delArm:''};
+var DEMO_AGMS = 'rscdb_demo_agms';
+function franchiseNames(){
+  var seen = {}, out = [];
+  D.gms.forEach(function(g){ var f = (D.info[g]||{}).fr; if (f && !seen[f]) { seen[f]=1; out.push(f); } });
+  return out.sort(function(a,b){ return a.toLowerCase()<b.toLowerCase()?-1:1; });
+}
+function agmCall(body, onOk){
+  agmState.busy = true; render();
+  var done = function(o){
+    agmState.busy = false; agmState.loading = false;
+    if (o.postError) agmState.msg = o.postError;
+    else { agmState.list = o.agms || []; if (onOk) onOk(); }
+    render();
+  };
+  if (DEMO) { setTimeout(function(){ done(demoAgm(body)); }, 120); return; }
+  fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(apiText).then(function(t){
+    var o; try { o = JSON.parse(t); } catch(e) { o = {postError:'Unexpected reply from the server.'}; }
+    done(o);
+  }, function(err){ done({postError:'Failed: '+(err && err.message || err)}); });
+}
+function demoAgm(b){
+  var list; try { list = JSON.parse(localStorage.getItem(DEMO_AGMS) || '[]'); } catch(e) { list = []; }
+  var save = function(){ try { localStorage.setItem(DEMO_AGMS, JSON.stringify(list)); } catch(e) {} return {agms:list}; };
+  if (b.action==='agmlist') return {agms:list};
+  var id = String(b.agmId||'').trim();
+  if (!/^\d{17,19}$/.test(id)) return {postError:'A Discord ID is 17 to 19 digits.'};
+  if (b.action==='agmdel') { list = list.filter(function(x){ return x.id!==id; }); return save(); }
+  if (franchiseNames().indexOf(b.franchise)<0) return {postError:'Choose a franchise from the list.'};
+  if (list.some(function(x){ return x.id===id; })) return {postError:'That Discord ID is already listed.'};
+  if (list.filter(function(x){ return x.franchise===b.franchise; }).length>=2) return {postError:b.franchise+' already has 2 Assistant GMs listed. Remove one first.'};
+  list.push({id:id, franchise:b.franchise, by:'demo', at:new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'});
+  return save();
+}
+function loadAgms(){ if (agmState.loading || !(ME && ME.admin)) return; agmState.loading = true; agmCall({action:'agmlist'}); }
+function agmSection(){
+  if (agmState.list===null && !agmState.loading) setTimeout(loadAgms, 0);
+  var rows = (agmState.list||[]).map(function(x){
+    return '<tr><td>'+esc(x.id)+'</td><td>'+esc(x.franchise)+'</td><td>'+esc(x.by)+'</td><td>'+esc(x.at)+'</td>'+
+      '<td><button data-act="agmdel" data-id="'+esc(x.id)+'"'+(agmState.busy?' disabled':'')+'>'+(agmState.delArm===x.id?'Click again to remove':'Remove')+'</button></td></tr>';
+  }).join('');
+  return '<h4>Assistant GMs added manually</h4>'+
+    '<div class="note">For an Assistant GM who does not have the Discord roles yet. They can post and edit Notes for the franchise’s GM. Up to 2 per franchise.</div>'+
+    '<div class="controls" style="margin-top:8px"><label>Discord ID<input type="text" id="agmId" inputmode="numeric" maxlength="19" autocomplete="off" placeholder="18-digit Discord ID" value="'+esc(agmState.id)+'" style="width:210px"></label>'+
+    '<label>Franchise<select id="agmFr">'+opts([['','Choose a franchise']].concat(franchiseNames()), agmState.fr)+'</select></label>'+
+    '<button class="primary" data-act="agmadd"'+(agmState.busy?' disabled':'')+'>Add Assistant GM</button></div>'+
+    (agmState.msg ? '<div class="note" id="agmMsg">'+esc(agmState.msg)+'</div>' : '')+
+    (agmState.list===null ? '<div class="note">Loading…</div>' : agmState.list.length ?
+      '<div class="scroll"><table><thead><tr><th>Discord ID</th><th>Franchise</th><th>Added by</th><th>Added at</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>' :
+      '<div class="note">None added.</div>');
+}
+function renderAD(){
+  if (!(ME && ME.admin)) return '<div class="banner warn">The Admin tab is for the Admin role.</div>';
+  return '<h3 style="margin-top:0">Admin</h3>'+agmSection()+'<h4 style="margin-top:22px">Trade Board tools</h4>'+adminTools();
 }
 
 // ---------- Trade Board: who can post, paste, Notes ----------
@@ -646,7 +709,7 @@ function editWhy(){
 }
 function loadMe(){
   if (DEMO) { ME = {canPost:true, gm:'*', franchise:'', how:'demo', why:'', admin:true}; return; }
-  var set = function(m){ ME = m; if (D) { fixState(); render(); } };
+  var set = function(m){ ME = m; if (D) { fixState(); renderTabs(); render(); } };
   fetch('/api/me', {cache:'no-store'}).then(apiText).then(function(t){
     var o; try { o = JSON.parse(t); } catch(e) { o = {}; }
     set(o.who || {canPost:false, gm:'', why:o.message || 'Could not check who you can post for. Try Refresh in a minute.'});
@@ -1360,10 +1423,11 @@ document.addEventListener('change', function(e){
   }
 });
 var qTimer;
-document.addEventListener('change', function(e){ if (e.target.dataset && e.target.dataset.plin) render(); });
+document.addEventListener('change', function(e){ if (e.target.id==='agmFr') { agmState.fr = e.target.value; return; } if (e.target.dataset && e.target.dataset.plin) render(); });
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; if (e.target.dataset && e.target.dataset.counts!==undefined) tcCountsOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
+  if (el.id==='agmId') { agmState.id = el.value.replace(/[^0-9]/g,''); if (agmState.id!==el.value) el.value = agmState.id; return; }
   if (el.dataset.plin) {
     var pb = el.dataset.plin.split('.'), PL = S.tc[pb[0]][+pb[1]], pog = pb[0]==='A'?S.tc.b:S.tc.a;
     PL.q = el.value;
@@ -1410,6 +1474,21 @@ document.addEventListener('click', function(e){
   if (act==='tbtestclearall') { tbSave({action:'cleartest', gm:''}, {okMsg:'All test entries removed.'}); return; }
   if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
   if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
+  if (act==='agmadd') {
+    agmState.delArm = '';
+    if (!/^\d{17,19}$/.test(agmState.id)) { agmState.msg = 'A Discord ID is 17 to 19 digits (in Discord: turn on Developer Mode, right-click the person, Copy User ID).'; render(); return; }
+    if (!agmState.fr) { agmState.msg = 'Choose a franchise.'; render(); return; }
+    agmState.msg = '';
+    agmCall({action:'agmadd', agmId:agmState.id, franchise:agmState.fr}, function(){ agmState.id = ''; agmState.fr = ''; agmState.msg = 'Added.'; });
+    return;
+  }
+  if (act==='agmdel') {
+    var gid = el.dataset.id;
+    if (agmState.delArm!==gid) { agmState.delArm = gid; agmState.msg = ''; render(); return; }
+    agmState.delArm = ''; agmState.msg = '';
+    agmCall({action:'agmdel', agmId:gid}, function(){ agmState.msg = 'Removed.'; });
+    return;
+  }
   if (act==='tbclear') { if (!tbArm) { tbArm=true; render(); return; } tbArm=false; tbSave({action:'clear', gm:S.tb.clr}); return; }
   if (act==='addpl') { S.tc[side].push({pl:1, n:'', to:''}); render(); return; }
   if (act==='addf') { S.tc[side].push({f:1, g:(side==='A'?S.tc.a:S.tc.b)||'', t:'', r:''}); render(); return; }

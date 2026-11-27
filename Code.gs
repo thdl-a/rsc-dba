@@ -96,6 +96,10 @@ function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (x) {}
   if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
+  if (['agmlist', 'agmadd', 'agmdel'].indexOf(body.action) >= 0) {
+    try { return json_(agmAction_(body)); }
+    catch (x) { return json_(JSON.stringify({ postError: 'Could not read or write the sheet right now.' })); }
+  }
   if (body.action === 'mentions') {
     try { return json_(JSON.stringify({ mentions: mentionsFor_(body.ids) })); }
     catch (x) { return json_(JSON.stringify({ postError: 'Could not read the contracts sheet right now.' })); }
@@ -151,6 +155,7 @@ function getSeason_() {
 
 /**
  * Trade Board writes. Body (the Worker adds discordId, roles and postedBy; never the browser):
+ *   {action:'agmlist'|'agmadd'|'agmdel', agmId, franchise}   Admin only: the Manual AGMs list (see agmAction_)
  *   {action:'who'}                          who the signed-in person may post for (see resolveWho_)
  *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick}
  *     adds or removes ONE row, so a GM and their helpers never overwrite each other.
@@ -426,6 +431,72 @@ function saveNotes_(b, gm, fail) {
 
 function norm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim(); }
 
+// ---- Manual Assistant GMs (Admin tab) -------------------------------------------------------------
+// For an AGM who has no Assistant GM / franchise Discord role yet. An Admin lists the person's Discord ID and
+// picks a franchise; that person can then post for that franchise's GM. At most AGMS_PER_FRANCHISE per franchise.
+// Stored on the "Manual AGMs" tab: Discord ID | Franchise | Added by | Added at.
+const TAB_AGMS = 'Manual AGMs';
+const AGMS_PER_FRANCHISE = 2;
+
+function readManualAgms_(ss) {
+  const sh = ss.getSheetByName(TAB_AGMS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getDisplayValues()
+    .map(function (r) { return { id: String(r[0]).trim(), franchise: String(r[1]).trim(), by: String(r[2]).trim(), at: String(r[3]).trim() }; })
+    .filter(function (x) { return x.id && x.franchise; });
+}
+
+// {action:'agmlist'} | {action:'agmadd', agmId, franchise} | {action:'agmdel', agmId}. Admin role only.
+// (b.discordId / b.roles are the signed-in person, added by the Worker; agmId is the person being listed.)
+function agmAction_(b) {
+  const fail = function (msg) { return JSON.stringify({ postError: msg }); };
+  if (!resolveWho_(b.discordId, b.roles).admin) return fail('Managing Assistant GMs is for Admins only.');
+  const ss = SpreadsheetApp.openById(sheetId_());
+  const reply = function () { return JSON.stringify({ agms: readManualAgms_(ss) }); };
+  if (b.action === 'agmlist') return reply();
+
+  const id = String(b.agmId || '').trim();
+  if (!/^\d{17,19}$/.test(id)) return fail('A Discord ID is 17 to 19 digits (turn on Developer Mode in Discord, right-click the person, Copy User ID).');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
+  try {
+    let sh = ss.getSheetByName(TAB_AGMS);
+    const rows = readManualAgms_(ss);
+    if (b.action === 'agmdel') {
+      if (!rows.some(function (x) { return x.id === id; })) return fail('That Discord ID is not on the list.');
+      const keep = rows.filter(function (x) { return x.id !== id; });
+      sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 4).clearContent();
+      keep.forEach(function (x, i) {
+        sh.getRange(i + 2, 1).setNumberFormat('@');
+        sh.getRange(i + 2, 1, 1, 4).setValues([[x.id, x.franchise, x.by, x.at]]);
+      });
+      return reply();
+    }
+    if (b.action !== 'agmadd') return fail('Unknown action.');
+    let gms;
+    try { gms = JSON.parse(getData(false)).gms || []; } catch (e) { return fail('The draft board data could not be read right now. Try again in a minute.'); }
+    const fr = gms.map(function (g) { return String(g[3] || '').trim(); }).filter(function (f) { return norm_(f) === norm_(b.franchise) && f; })[0];
+    if (!fr) return fail('Choose a franchise from the list.');
+    const have = rows.filter(function (x) { return x.id === id; })[0];
+    if (have) return fail('That Discord ID is already listed (' + have.franchise + '). Remove it first to change the franchise.');
+    if (rows.filter(function (x) { return norm_(x.franchise) === norm_(fr); }).length >= AGMS_PER_FRANCHISE) {
+      return fail(fr + ' already has ' + AGMS_PER_FRANCHISE + ' Assistant GMs listed. Remove one first.');
+    }
+    if (!sh) {
+      sh = ss.insertSheet(TAB_AGMS);
+      sh.getRange(1, 1, 1, 4).setValues([['Discord ID', 'Franchise', 'Added by', 'Added at']]);
+    }
+    const at = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const row = sh.getLastRow() + 1;
+    sh.getRange(row, 1).setNumberFormat('@');            // keep the 18-digit id as text
+    sh.getRange(row, 1, 1, 4).setValues([[id, fr, String(b.postedBy || '').slice(0, 100), at]]);
+    SpreadsheetApp.flush();
+    return reply();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /**
  * {canPost, gm, franchise, how:'gm'|'agm', why}. gm is the name used on the Draft Board.
  *   GM:  Discord ID -> RSC ID (contracts sheet, MMS tab) -> player name (Contracts tab, else MMS)
@@ -455,6 +526,14 @@ function resolveWho_(id, roles) {
     if (gm) return win(gm, link.franchise, 'gm');
     out.why = 'Your franchise "' + link.franchise + '" was not found on the Draft Board.';
   }
+  try {   // listed by an Admin on the Manual AGMs tab: Assistant GM of that franchise, no Discord role needed
+    const m = readManualAgms_(SpreadsheetApp.openById(sheetId_())).filter(function (x) { return x.id === id; })[0];
+    if (m) {
+      const gm = gmOf(m.franchise);
+      if (gm) return win(gm, m.franchise, 'agm');
+      out.why = 'Your franchise "' + m.franchise + '" was not found on the Draft Board. Ask an Admin to check the Manual AGMs list.';
+    }
+  } catch (e) { /* tab missing or unreadable: the role path below still works */ }
   if (roles.indexOf(AGM_ROLE_ID) >= 0) {
     let hits = [];
     try {
