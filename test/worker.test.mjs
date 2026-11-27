@@ -12,6 +12,7 @@ const REQUIRE_ROLE = /requireRole:\s*true/.test(SRC);
 const ALLOW_POST = /allowPost:\s*true/.test(SRC);
 const PASS_SRC = /passParams:[^\n]*'src'/.test(SRC);
 const IDENTITY = /identity:\s*true/.test(SRC);
+const DENIED_ROLE = /deniedNoRole:\s*'([^']*)'/.exec(SRC)[1];   // the message this app shows to members without the role
 
 // ---- Workers runtime stubs -------------------------------------------------------
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
@@ -149,7 +150,7 @@ test('matrix: in server, no Management role', async () => {
   if (REQUIRE_ROLE) {
     assert.equal(r.status, 403);
     const t = await r.text();
-    assert.match(t, /appropriate elevated role/);
+    assert.ok(t.includes(DENIED_ROLE), 'shows the own "no role" message');
     assert.doesNotMatch(t, /discord\.gg\/rsc/);   // in the server: no join prompt
   } else {
     assert.equal(r.status, 302);

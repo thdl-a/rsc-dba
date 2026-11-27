@@ -5,18 +5,19 @@
 //   /auth/logout     clear the session cookie
 //   /demo, /demo/*   the same site in demo mode: sample data, no login, no Apps Script calls
 //   /api/data        [login] GET Apps Script ?action=data&key=GAS_SECRET (cached 60 s)
-//   /api/post        [login] POST to Apps Script, adding the key, the Discord id, roles and username
-//   /api/me          [login] who the person may post for (Apps Script action 'who')
+//   /api/post        [login] POST to Apps Script, adding the key, the Discord id, roles and username (only when APP.allowPost)
+//   /api/me          [login] who the person may post for (Apps Script action 'who'; only when APP.identity)
 //   everything else  [login] static assets (index.html etc.)
 //
-// Vars (wrangler.jsonc): DISCORD_CLIENT_ID, GUILD_ID, GAS_URL, MGMT_ROLE_IDS (when APP.requireRole)
+// Vars (wrangler.jsonc): DISCORD_CLIENT_ID, GUILD_ID, GAS_URL (MGMT_ROLE_IDS only when APP.requireRole)
 // Secrets (wrangler secret put): DISCORD_CLIENT_SECRET, SESSION_SECRET, GAS_SECRET
 //
-// The session is an HMAC-signed cookie (Discord id, username, role ids, expiry). Nothing is stored
+// The session is an HMAC-signed cookie (Discord id, username, expiry, and role ids when APP.identity). Nothing is stored
 // server-side. Membership and roles are checked at login only, so removing someone's role
 // takes effect when their session expires (SESSION_DAYS).
 
-// ---- Per-app settings (the only part that differs between the two apps) ----
+// ---- Per-app settings: the ONLY part that differs between the DBA and Lineups. ----
+// Everything below this block is identical in both repos; copy fixes across as they are.
 const APP = {
   title: 'RSC Draft Board Analyzer',
   requireRole: true,                // member must have one of MGMT_ROLE_IDS
@@ -25,7 +26,8 @@ const APP = {
   passParams: ['force'],            // query params forwarded to Apps Script by /api/data
   who: 'Available to RSC Admins, Management, and appropriate staff members (Transactions, Numbers, etc.)',
   deniedNoServer: 'You are not in the RSC Discord server.',
-  deniedNoRole: 'You need the appropriate elevated role.'
+  deniedNoRole: 'You need the appropriate elevated role.',
+  maxPostBytes: 40000               // a paste of up to 200 lines plus Notes
 };
 
 // ---- Constants -------------------------------------------------------------
@@ -39,7 +41,6 @@ const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key; never
 const DISCORD_API = 'https://discord.com/api/v10';
 const DISCORD_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const SCOPES = 'identify guilds.members.read';
-const MAX_POST_BYTES = 40000;   // a paste of up to 200 lines plus Notes
 const MAX_ROLES = 100;          // role ids kept in the session cookie
 
 export default {
@@ -261,7 +262,7 @@ async function apiPost(request, env, url, user, ctx) {
   if (request.headers.get('Origin') !== url.origin) return json({ postError: 'Blocked: request from another site.' }, 403);
   if (!env.GAS_URL || !env.GAS_SECRET) return json({ postError: 'The data endpoint is not set up (GAS_URL / GAS_SECRET).' }, 503);
   const text = await request.text();
-  if (text.length > MAX_POST_BYTES) return json({ postError: 'Request too large.' }, 413);
+  if (text.length > APP.maxPostBytes) return json({ postError: 'Request too large.' }, 413);
   let body;
   try { body = JSON.parse(text); } catch (e) { body = null; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ postError: 'Bad request.' }, 400);
