@@ -218,3 +218,15 @@ Nov 27, 2026 - Trade Board paste, Notes, who can post
 
 - Admin Test mode (Admin Discord role only): add or paste entries in rounds 7-12 for any GM, marked
   TEST in Posted by, with one-click removal of one GM's or all test entries. Real entries are never touched.
+
+=====================================================================
+Nov 27, 2026 - Trade Board paste, phase 2 (more formats)
+=====================================================================
+- Paste reads: heading at the start of a line ("LTTU: Rival 2nd (54)"), round first
+  ("1st Round Rival (18)", "3rd rd Prem"), rd / round / "Round 2", several picks or rounds on one
+  line (one entry each), the pick in the round as an ordinal ("(3rd)", "(3rd pick in rd)", turned
+  into the overall pick), "into the 3rd" as a move, markdown escapes from a copy.
+- Remarks in brackets and trailing * are left out and listed in the preview.
+- Tier short forms: Prem, Vet, Chally, Ammy, Tendy, Prosp. Notes limit is 300 characters.
+- Vague lines are still not guessed; they can go to Notes.
+- Tested against the real sample in test/fixtures/trade_board_formats.txt.

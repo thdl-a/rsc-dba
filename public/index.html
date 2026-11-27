@@ -644,40 +644,116 @@ function loadMe(){
 }
 
 // BEGIN PARSER (the node tests read this block out of index.html)
-// Reads pasted trades. A heading line (LTF, LTA, LTU or LTD, also LTTF ... and any case, with or
-// without a colon) sets the type for the lines under it. A trade line is
-//   Tier Round [(pick)] [-> [Tier] Round [(pick)]]        e.g.  Master 2nd (29)   Rival 2nd -> 1st
-// Returns {rows:[{n, raw, kind:'entry'|'unread'|'error', e, msg}]}; e = {type, tier, round, pick,
-// toRound, toPick} ('' = not given). Lines it cannot read are 'unread' (the GM can move them to Notes).
+// Reads pasted trades. A heading (LTF, LTA, LTU or LTD, also LTTF ..., any case, colon optional) sets
+// the type for the lines under it; it can also start a line ("LTTU: Rival 2nd (54)").
+// A trade line names a tier and a round in either order, then optional picks, then an optional move:
+//   Master 2nd (29)     Master 2nd Round (35)     1st Round Rival (18)     3rd rd Prem (3rd pick in rd)
+//   Veteran 1st (6, 7)  Rival 1st or 2nd          Elite 1st (3rd)          Chally 2nd (49) into the 3rd
+//   Rival 2nd --> 1st   Master 3rd (51) -> Master 2nd
+// A number in brackets is the overall pick; an ordinal in brackets ("(3rd)") is the pick in the round,
+// turned into the overall pick with opts.pickAt(tier, round, n) (returns 0 when there is no such pick).
+// Several picks or rounds on one line give one entry each. Other words in brackets ("(might be a
+// keeper)") and trailing * are left out and reported as ignored.
+// Returns {rows:[{n, raw, kind:'entry'|'unread'|'error', e, msg, ignored}]}; e = {type, tier, round,
+// pick, toRound, toPick} ('' = not given). Lines it cannot read are 'unread' (the GM can move them to Notes).
 // Short forms GMs use for tiers (only used when the full tier exists).
 var TIER_ALIASES = {prem:'Premier', vet:'Veteran', chally:'Challenger', ammy:'Amateur', tendy:'Contender', prosp:'Prospect'};
-function parseTrades(text, tierNames){
-  var rows = [], type = '';
+function parseTrades(text, tierNames, opts){
+  opts = opts || {};
   tierNames = tierNames || [];
+  var rows = [], type = '';
   var aliasKeys = Object.keys(TIER_ALIASES).filter(function(k){ return tierNames.indexOf(TIER_ALIASES[k])>=0; });
   var canon = function(w){ var l = String(w).toLowerCase(); if (TIER_ALIASES[l] && tierNames.indexOf(TIER_ALIASES[l])>=0) return TIER_ALIASES[l]; return tierNames.filter(function(t){ return t.toLowerCase()===l; })[0] || w; };
   var names = tierNames.concat(aliasKeys).sort(function(a,b){ return b.length-a.length; })
     .map(function(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
-  var TR = '(' + names.join('|') + ')', RD = '(\\d+)(?:st|nd|rd|th)?(?:\\s+round)?', PK = '(?:\\s*\\((\\d+)\\))?';
-  var entry = names.length ? new RegExp('^' + TR + '\\s+' + RD + PK + '(?:\\s*->\\s*(?:' + TR + '\\s+)?' + RD + PK + ')?$', 'i') : null;
-  var head = /^lt(?:t)?([fadu])\s*:?$/i;
+  var TIER = '(' + names.join('|') + ')(?![a-z])';
+  var ONE = '\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:rounds?|rnds?|rds?)(?![a-z]))?';                 // 2nd, 2nd Round, 1st rd, 2
+  var PRE = '(?:round|rnd|rd)\\s*\\d{1,2}(?![\\d])';                                            // Round 2, Rd 2
+  var ROUND = '((?:' + ONE + '|' + PRE + ')(?:\\s*(?:,|/|&|\\bor\\b|\\band\\b)\\s*(?:' + ONE + '|' + PRE + '))*)';
+  var SIDE = names.length ? new RegExp('^(?:' + TIER + '\\s*:?\\s*' + ROUND + '|' + ROUND + '\\s+' + TIER + ')', 'i') : null;
+  var DEST = names.length ? new RegExp('^(?:(?:' + TIER + '\\s+)?' + ROUND + '(?:\\s+' + TIER + ')?)', 'i') : null;
+  var head = /^lt{1,2}([fadu])(?![a-z])\s*:?\s*/i;
+  var nums = function(s){ return (String(s).match(/\d{1,2}/g) || []).map(Number); };
+  // "(14)", "(6, 7)", "(3rd)", "(3rd pick in rd)", "(pick 14)" -> [{n, nth}] or null if it is not a pick list
+  var pickList = function(s){
+    var out = [], ok = true;
+    String(s).split(/\s*(?:,|\/|&|\bor\b|\band\b)\s*/i).forEach(function(it){
+      var m = /^(?:pick\s*|#\s*)?(\d{1,3})(st|nd|rd|th)?(?:\s*pick)?(?:\s*(?:in|of)\s*(?:the\s*)?(?:rd|round|rnd))?$/i.exec(it.trim());
+      if (!m) { ok = false; return; }
+      out.push({n:+m[1], nth:!!m[2]});
+    });
+    return ok && out.length ? out : null;
+  };
+  var takeParens = function(s, st){   // reads "(...)" groups at the start of s
+    var m;
+    while ((m = /^\s*\(\s*([^()]*?)\s*\)/.exec(s))) {
+      var pl = st.picks ? null : pickList(m[1]);
+      if (pl && !st.done) st.picks = pl; else st.ignored.push('(' + m[1] + ')');
+      s = s.slice(m[0].length);
+    }
+    return s;
+  };
   String(text||'').split(/\r?\n/).forEach(function(line, i){
     var n = i + 1, raw = line.trim();
-    var s = raw.replace(/\s*(?:-+>|=>|→|—>|➜)\s*/g, ' -> ').replace(/\s+/g, ' ').trim();
-    if (!s || /^[-–—_=*•·\s]+$/.test(s)) return;
+    var s = raw.replace(/\\([-*>_#()\[\]])/g, '$1')                              // markdown escapes from a copy
+      .replace(/\s*(?:-+>|=+>|→|—>|➜|➔|⟶)\s*/g, ' -> ')
+      .replace(/\s+(?:into|to)(?:\s+the)?\s+(?=\d)/gi, ' -> ')
+      .replace(/\s+/g, ' ').trim();
+    if (!s || /^[-–—_=*•·~\s]+$/.test(s)) return;
     var h = head.exec(s);
-    if (h) { type = 'LT' + h[1].toUpperCase(); return; }
-    var m = entry && entry.exec(s);
-    if (!m) { rows.push({n:n, raw:raw, kind:'unread'}); return; }
-    if (!type) { rows.push({n:n, raw:raw, kind:'error', msg:'There is no heading (LTF, LTA, LTU or LTD) above this line.'}); return; }
-    var tier = canon(m[1]);
-    var arrow = m[5] !== undefined;
-    if (arrow && (type==='LTF' || type==='LTA')) { rows.push({n:n, raw:raw, kind:'error', msg:'An arrow (->) only works under LTU or LTD.'}); return; }
-    if (m[4] && canon(m[4]).toLowerCase() !== tier.toLowerCase()) { rows.push({n:n, raw:raw, kind:'error', msg:'Trading up or down stays within one tier.'}); return; }
-    rows.push({n:n, raw:raw, kind:'entry', e:{type:type, tier:tier, round:+m[2], pick:m[3]?+m[3]:'', toRound:arrow?+m[5]:'', toPick:m[6]?+m[6]:''}});
+    if (h) { type = 'LT' + h[1].toUpperCase(); s = s.slice(h[0].length).trim(); if (!s) return; }
+    var ignored = [];
+    var stars = /\s*\*+\s*$/.exec(s); if (stars) { ignored.push(stars[0].trim()); s = s.slice(0, stars.index).trim(); }
+    var unread = function(){ rows.push({n:n, raw:raw, kind:'unread'}); };
+    var m = SIDE && SIDE.exec(s);
+    if (!m) { unread(); return; }
+    var tier = canon(m[1] || m[4]), rounds = nums(m[2] || m[3]);
+    var st = {picks:null, ignored:ignored, done:false};
+    var rest = takeParens(s.slice(m[0].length), st);
+    var dest = null;
+    var a = /^\s*->\s*/.exec(rest);
+    if (a) {
+      rest = rest.slice(a[0].length);
+      var d = DEST.exec(rest);
+      if (!d) { unread(); return; }
+      var dr = nums(d[2]);
+      if (dr.length !== 1) { unread(); return; }
+      dest = {tier: d[1] || d[3] ? canon(d[1] || d[3]) : tier, round: dr[0], picks: null};
+      var st2 = {picks:null, ignored:ignored, done:false};
+      rest = takeParens(rest.slice(d[0].length), st2);
+      dest.picks = st2.picks;
+    }
+    st.done = true;
+    rest = takeParens(rest, st);
+    if (rest.trim()) { unread(); return; }
+    var err = function(msg){ rows.push({n:n, raw:raw, kind:'error', msg:msg}); };
+    if (!type) { err('There is no heading (LTF, LTA, LTU or LTD) above this line.'); return; }
+    if (!rounds.length || rounds.some(function(r){ return !(r>=1); })) { unread(); return; }
+    if (dest && (type==='LTF' || type==='LTA')) { err('A move (-> or "into the") only works under LTU or LTD.'); return; }
+    if (dest && dest.tier.toLowerCase() !== tier.toLowerCase()) { err('Trading up or down stays within one tier.'); return; }
+    if (st.picks && rounds.length > 1) { err('Name one round when you give pick numbers.'); return; }
+    if (dest && dest.picks && dest.picks.length > 1) { err('Give one pick to move into.'); return; }
+    var resolve = function(r, p){   // -> overall pick number, or an error message
+      if (!p.nth) return p.n;
+      var all = opts.pickAt ? opts.pickAt(tier, r, p.n) : 0;
+      return all || (tier + ' round ' + r + ' has no ' + ordn(p.n) + ' pick.');
+    };
+    var toPick = '';
+    if (dest && dest.picks) { toPick = resolve(dest.round, dest.picks[0]); if (typeof toPick === 'string') { err(toPick); return; } }
+    var out = [];
+    for (var ri = 0; ri < rounds.length; ri++) {
+      var ps = st.picks || [null];
+      for (var pi = 0; pi < ps.length; pi++) {
+        var pick = ps[pi] ? resolve(rounds[ri], ps[pi]) : '';
+        if (typeof pick === 'string' && pick) { err(pick); return; }
+        out.push({type:type, tier:tier, round:rounds[ri], pick:pick, toRound:dest?dest.round:'', toPick:toPick});
+      }
+    }
+    out.forEach(function(e){ rows.push({n:n, raw:raw, kind:'entry', e:e, ignored:ignored.slice()}); });
   });
   return {rows: rows};
 }
+function ordn(n){ var s = ['th','st','nd','rd'], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); }
 // END PARSER
 
 // What is wrong with one parsed entry for GM gm ('' = fine). Also tidies it: "same round" = blank.
@@ -694,15 +770,18 @@ function tbCheck(e, gm){
   return '';
 }
 var TB_EXAMPLE = 'LTF:\nRival 2nd\nChallenger 3rd\n\nLTA:\nMaster 3rd (68)\n\nLTU:\nMaster 2nd (29)\nRival 1st (14) -> 1st\n\nLTD:\nElite 1st (11)\nElite 2nd (47) -> 3rd\n';
+// Pick-in-round ("Elite 1st (3rd)") -> overall pick number, 0 if there is none.
+function pickAt(t, r, n){ var p = D.picks.filter(function(p){ return p.t===t && +p.r===+r && +p.pr===+n; })[0]; return p ? +p.p : 0; }
 function tbPreviewRun(){
   var me = S.tb.me, P = tbPaste, ta = $('tbPasteTxt');
   if (ta) P.text = ta.value;
-  var parsed = parseTrades(P.text, D.tierNames), R = {entries:[], unread:[], errors:[]}, seen = {};
+  var parsed = parseTrades(P.text, D.tierNames, {pickAt: pickAt}), R = {entries:[], unread:[], errors:[], ignored:[]}, seen = {}, ign = {};
   parsed.rows.forEach(function(r){
     if (r.kind==='unread') { R.unread.push(r); return; }
     if (r.kind==='error') { R.errors.push(r); return; }
     var msg = tbCheck(r.e, me);
     if (msg) { R.errors.push({n:r.n, raw:r.raw, msg:msg}); return; }
+    if (r.ignored && r.ignored.length && !ign[r.n]) { ign[r.n] = 1; R.ignored.push({n:r.n, what:r.ignored.join(' ')}); }
     var k = [r.e.type,r.e.tier,r.e.round,r.e.pick,r.e.toRound,r.e.toPick].join('|');
     if (seen[k]) return; seen[k] = 1;
     R.entries.push({n:r.n, raw:r.raw, e:r.e});
@@ -732,6 +811,7 @@ function pasteResultHtml(me){
         return tag(postText(p), '', p.t);
       }).join('')+'</div></div>';
     });
+    if (R.ignored.length) h += '<div class="note" style="margin-top:6px">Left out (not part of a trade): '+R.ignored.map(function(x){ return 'line '+x.n+' <code>'+esc(x.what)+'</code>'; }).join(', ')+'</div>';
   } else if (!R.errors.length) h += '<div class="note">No trades found, so your current list stays as it is.</div>';
   var needMove = R.unread.length>0 && !P.move;
   var ok = !R.errors.length && !needMove && (R.entries.length>0 || (P.move && R.unread.length>0)) && !tbBusy;
@@ -747,7 +827,7 @@ function renderPaste(me){
   h += '<div class="banner ok" style="margin-top:8px"><b>Paste your trades</b><br>'+
     'Put a heading line (<b>LTF</b> trade for, <b>LTA</b> trade away, <b>LTU</b> trade up, <b>LTD</b> trade down), then one pick per line:'+
     '<pre class="ex">'+esc(TB_EXAMPLE)+'</pre>'+
-    '<div class="note">Edit the example to your own picks. A number in brackets is the pick number, like (29). <b>-&gt;</b> means trade into that round. Tiers can be written in full or as Prem, Vet, Chally, Ammy, Tendy or Prosp. '+
+    '<div class="note">Edit the example to your own picks. A number in brackets is the overall pick, like (29); <b>(3rd)</b> means the 3rd pick of that round. Several picks or rounds work too: <i>Veteran 1st (6, 7)</i>, <i>Rival 1st or 2nd</i>. The round can come first (<i>1st Round Rival</i>), and the heading can start the line (<i>LTTU: Rival 2nd</i>). <b>-&gt;</b> or <i>into the 3rd</i> means trade into that round. Tiers can be written in full or as Prem, Vet, Chally, Ammy, Tendy or Prosp. '+
     'Pasting <b>replaces</b> everything you have posted now. You will see exactly how each line was read before anything is posted, and lines that are not trades (like “Futures”) can go to your Notes.</div></div>'+
     '<textarea id="tbPasteTxt" rows="10" placeholder="LTF:&#10;Rival 2nd">'+esc(P.text)+'</textarea>'+
     '<div class="controls"><button class="primary" data-act="tbpreview">Preview</button> <button data-act="tbexample">Insert the example</button></div>'+
