@@ -229,6 +229,7 @@ function index(raw){
   d.postSet = postSet;
   // players for Trade Check: {n:name, g:GM, tm:team, t:tier}; teamsOf[GM] = their teams, highest tier first
   d.players = (raw.players||[]).map(function(r){ return {n:String(r[0]), g:String(r[1]), tm:String(r[2]), t:String(r[3]), id:String(r[4]||'')}; });
+  d.playersError = String(raw.playersError||'');
   d.teamsOf = {};
   d.players.forEach(function(p){ var l=(d.teamsOf[p.g]=d.teamsOf[p.g]||[]); if (!l.some(function(x){return x.tm===p.tm;})) l.push({tm:p.tm, t:p.t}); });
   for (var tg in d.teamsOf) d.teamsOf[tg].sort(function(x,y){ return ((d.tierBy[y.t]||{}).rank||0)-((d.tierBy[x.t]||{}).rank||0) || (x.tm<y.tm?-1:1); });
@@ -1079,7 +1080,7 @@ function renderSide(side){
       '<span class="st '+(c.empty?'':c.ok?'okc':'badc')+'">'+esc(c.s)+'</span>'+
       '<button data-act="del" data-side="'+side+'" data-i="'+i+'" title="Remove line">×</button></div>';
   });
-  h += '<button data-act="add" data-side="'+side+'">+ Add line</button> <button data-act="addf" data-side="'+side+'">+ Add future pick</button> '+(D.players.length?'<button data-act="addpl" data-side="'+side+'">+ Add player</button> ':'')+'<button data-act="clear" data-side="'+side+'">Clear</button></div>';
+  h += '<button data-act="add" data-side="'+side+'">+ Add line</button> <button data-act="addf" data-side="'+side+'">+ Add future pick</button> '+(D.players.length?'<button data-act="addpl" data-side="'+side+'">+ Add player</button> ':'<span class="note" title="'+esc(D.playersError)+'">Players unavailable'+(D.playersError?': '+esc(D.playersError):' (press Refresh)')+'</span> ')+'<button data-act="clear" data-side="'+side+'">Clear</button></div>';
   return h;
 }
 function renderTC(){

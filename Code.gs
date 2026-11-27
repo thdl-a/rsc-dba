@@ -671,8 +671,9 @@ function build_() {
   const season = readSeason_(ss);
 
   // Rostered players with their team: [player, GM, team, tier, RSC ID] (player trades in Trade Check)
-  let players = [];
-  try { players = readPlayers_(gms); } catch (e) { /* optional; never break the data read */ }
+  let players = [], playersError = '';
+  try { players = readPlayers_(gms); } catch (e) { playersError = String(e && e.message || e).slice(0, 200); }   // optional; never break the data read
+  if (!playersError && !players.length) playersError = 'No rostered players matched a Draft Board GM.';
 
   // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
   const posts = readPosts_(ss);
@@ -692,7 +693,8 @@ function build_() {
     errorCells: errorCells,
     posts: posts,
     notes: notes,
-    players: players
+    players: players,
+    playersError: playersError
   };
 }
 
@@ -862,6 +864,12 @@ function checkSetup_(d) {
     }
   } catch (e) {
     Logger.log('Contracts sheet NOT readable (GMs cannot be linked until it is): %s', e && e.message || e);
+  }
+  try {
+    const pl = readPlayers_(d.gms);
+    Logger.log('Players for Trade Check: %s rostered players on %s GMs%s', pl.length, Object.keys(pl.reduce(function (a, r) { a[r[1]] = 1; return a; }, {})).length, d.playersError ? '  (cached data says: ' + d.playersError + ')' : '');
+  } catch (e) {
+    Logger.log('Players for Trade Check could NOT be read: %s', e && e.message || e);
   }
 }
 
