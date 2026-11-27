@@ -865,7 +865,13 @@ function tbNext(){
   };
   var bad = function(err){ reject('Save failed: '+(err && err.message || err)); };
   if (DEMO) setTimeout(function(){ ok(demoSave(body)); }, 150);
-  else fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(apiText).then(ok, bad);
+  else {
+    var ctl = (typeof AbortController!=='undefined') ? new AbortController() : null, tm = ctl ? setTimeout(function(){ ctl.abort(); }, 45000) : 0;
+    fetch(API_POST, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:ctl?ctl.signal:undefined}).then(apiText).then(function(j){ clearTimeout(tm); ok(j); }, function(err){
+      clearTimeout(tm);
+      bad(err && err.name==='AbortError' ? new Error('The server took too long. Your change may still have saved: press Refresh to check') : err);
+    });
+  }
 }
 
 // ---------- Pick Finder ----------

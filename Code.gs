@@ -393,7 +393,10 @@ function saveNotes_(b, gm, fail) {
   if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
   try {
     const ss = SpreadsheetApp.openById(sheetId_());
-    if (!readPickContext_(ss).picks.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
+    // GM names from the cached data (no need to read the whole Picks Data tab for a Notes save)
+    let names = [];
+    try { names = (JSON.parse(getData(false)).gms || []).map(function (g) { return g[0]; }); } catch (e) { /* checked below */ }
+    if (names.indexOf(gm) < 0) return fail('Unknown GM: ' + gm);
     setNotes_(ss, gm, text, String(b.postedBy || '').slice(0, 100));
     SpreadsheetApp.flush();
     refreshBoard_(ss);
