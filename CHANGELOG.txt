@@ -335,3 +335,13 @@ Nov 27, 2026 - Security review fixes
 - "Run anyway" (cleanup without the safety stop) now takes a backup first.
 - The newest "Maintenance switched on" backup is never rotated out by later backups.
 - Error details from the maintenance actions are shown to Admins only.
+
+=====================================================================
+Nov 27, 2026 - Trade Board opens on your own GM
+=====================================================================
+- A GM or Assistant GM (who is not an Admin) no longer sees the GM dropdown: the Trade Board opens on their
+  own GM, shown as "Name (Franchise)".
+- Admins, and anyone who is not a GM (for example staff who only view), still get the dropdown. An Admin who
+  is also a GM starts on their own GM.
+- The dropdown now says "Select a GM" (was "Choose your GM") and lists each GM as "Name (Franchise)". The
+  Admin tab pickers (Notes, Test mode, Clear) show the franchise too.

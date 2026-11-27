@@ -405,6 +405,7 @@ function fixState(){
   if (S.tp.tier!=='All' && S.tp.tier!=='Not Playing' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
   if (S.tb.me && D.gms.indexOf(S.tb.me)<0) S.tb.me='';
   if (!S.tb.me && ME && ME.canPost && ME.gm && ME.gm!=='*' && D.gms.indexOf(ME.gm)>=0) S.tb.me = ME.gm;
+  if (fixedGm()) S.tb.me = fixedGm();
   if (['LTF','LTA','LTU','LTD'].indexOf(S.tb.add.ty)<0) S.tb.add = {ty:'LTF',t:'',r:'',k:'',tr:'',tk:''};
   if (S.tb.clr && D.gms.indexOf(S.tb.clr)<0) S.tb.clr='';
   if (S.tb.bt!=='All' && tn.indexOf(S.tb.bt)<0) S.tb.bt='All';
@@ -454,6 +455,10 @@ function render(){
 }
 
 // ---------- Trade Board ----------
+// GM dropdown entries: "Name (Franchise)", value = the GM name.
+function gmOpts(){ return D.gms.map(function(g){ var f = (D.info[g]||{}).fr; return [g, f ? g+' ('+f+')' : g]; }); }
+// A GM or Assistant GM (who is not an Admin) always works as their own GM: no dropdown, the page opens on them.
+function fixedGm(){ return (ME && ME.canPost && ME.gm && ME.gm!=='*' && !ME.admin && D.gms.indexOf(ME.gm)>=0) ? ME.gm : ''; }
 var tbBusy = false, tbMsg = '', tbArm = false, tbAdminOpen = false, tcCountsOpen = true;
 var TYPES = [['LTF','Looking to trade for (LTF)'],['LTA','Looking to trade away (LTA)'],['LTU','Looking to trade up (LTU)'],['LTD','Looking to trade down (LTD)']];
 function ord(n){ n=+n; var s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
@@ -522,8 +527,9 @@ function tbMatches(me){
 function renderTB(){ RW='Rd'; try { return renderTB_(); } finally { RW='Round'; } }
 function renderTB_(){
   var me = S.tb.me, A = S.tb.add, canEdit = canPostFor(me);
-  var h = '<div class="banner ok" style="margin-bottom:10px"><b>How it works:</b> 1) Choose a GM. 2) Add what you’re looking to trade for, away, up or down. 3) See who matches.<br><span class="note">Numbers in brackets are the overall pick. <i>Gray italic</i> = owned but not listed. <span class="tag hit">Highlighted</span> = matches your list. Keepers are left out.</span></div>'+
-    '<div class="controls"><label>GM Name<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
+  var h = '<div class="banner ok" style="margin-bottom:10px"><b>How it works:</b> 1) '+(fixedGm() ? 'Your GM is selected for you.' : 'Select a GM.')+' 2) Add what you’re looking to trade for, away, up or down. 3) See who matches.<br><span class="note">Numbers in brackets are the overall pick. <i>Gray italic</i> = owned but not listed. <span class="tag hit">Highlighted</span> = matches your list. Keepers are left out.</span></div>'+
+    '<div class="controls">'+(fixedGm() ? '<div><div class="note">GM</div><b>'+esc(gmOpts().filter(function(x){ return x[0]===fixedGm(); })[0][1])+'</b></div>' :
+      '<label>GM Name<select data-k="tb.me">'+opts([['','Select a GM']].concat(gmOpts()), me)+'</select></label>')+
     '<span><button data-act="tbview" data-v="mine"'+(S.tb.view==='mine'?' class="primary"':'')+'>My trades</button> '+
     '<button data-act="tbview" data-v="all"'+(S.tb.view==='all'?' class="primary"':'')+'>Browse all</button></span></div>';
   var matches = me ? tbMatches(me) : [], mBy = {};
@@ -638,7 +644,7 @@ function renderTB_(){
 // Trade Board tools (clear, edit anyone's Notes, test mode) and the manually added Assistant GMs.
 function adminTools(){
   return '<div data-admin="1"><div class="controls">'+
-    '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
+    '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(gmOpts()), S.tb.clr)+'</select></label>'+
     '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+'</div>'+
     (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</div>';
 }
@@ -1000,7 +1006,7 @@ function adminTest(){
   var list = T.gm ? D.posts.filter(function(x){ return x.g===T.gm && isTestPost(x); }) : [];
   var all = D.posts.filter(isTestPost).length;
   return '<div class="banner warn" style="margin-top:12px"><b>Test mode</b> (Admins only). Entries use rounds 7 to 12, so they never clash with real picks. Ownership is not checked, and they are marked TEST.</div>'+
-    '<div class="controls"><label>Post as<select id="tbTestGm">'+opts([['','Choose a GM']].concat(D.gms), T.gm)+'</select></label>'+
+    '<div class="controls"><label>Post as<select id="tbTestGm">'+opts([['','Select a GM']].concat(gmOpts()), T.gm)+'</select></label>'+
     '<label>Type<select id="tbTestTy">'+opts(TYPES,T.ty)+'</select></label>'+
     '<label>Tier<select id="tbTestT">'+opts([['','Tier']].concat(D.tierNames),T.t)+'</select></label>'+
     '<label>Round<select id="tbTestR">'+opts([['','Round']].concat(rl),T.r)+'</select></label>'+
@@ -1032,7 +1038,7 @@ function tbTestPaste(){
 }
 function adminNotes(){
   var g = tbAdminNotes.gm, val = tbAdminNotes.text!=null ? tbAdminNotes.text : (g ? (D.notes||{})[g] || '' : '');
-  return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Choose a GM']].concat(D.gms), g)+'</select></label></div>'+
+  return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Select a GM']].concat(gmOpts()), g)+'</select></label></div>'+
     (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="300">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes</button></div>' : '');
 }
 function tbPostPaste(){
