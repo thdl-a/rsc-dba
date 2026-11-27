@@ -48,8 +48,6 @@ const TEST_MIN_ROUND = 7, TEST_MAX_ROUND = 12;  // Test mode entries use these r
 const TEST_TAG = 'TEST';            // Test rows are marked with this at the start of "Posted by"
 const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
 const BLOCK_BY_COL = 8;             // column H: Discord username of whoever posted the row (0 = don't record)
-// Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
-const PIN_MAX_TRIES = 5, PIN_LOCK_SECONDS = 600;
 
 // Tier colors (match the Contracts "Tiers" tab). Unknown tiers show gray.
 const TIER_COLORS = {
@@ -141,8 +139,8 @@ function getSeason_() {
  *     appends notesAdd to that GM's Notes. No entries = Notes only, the rows are left alone.
  *   Any of add / del / paste with test:true (Admin role only, any GM): rounds 7-12, no ownership check, rows marked
  *   TEST in Posted by; they only replace / remove TEST rows. {action:'cleartest', gm ('' = all)} removes TEST rows.
- *   {action:'notes', gm, text, pin?}        replaces the GM's Notes (pin = Admin PIN, for other GMs)
- *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property. Removes the rows and the Notes.
+ *   {action:'notes', gm, text}              replaces the GM's Notes (the Admin role may edit any GM's)
+ *   {action:'clear', gm ('' = all GMs)}     Admin role only. Removes the rows and the Notes.
  * add / del / paste / notes only work for the GM that resolveWho_ finds for that Discord account.
  * Returns fresh data (same JSON as getData) or {postError: '...'}.
  */
@@ -160,16 +158,16 @@ function savePost_(b) {
     if (action === 'paste' && String(b.notesAdd || '').trim()) return fail('Test mode has no Notes.');
   }
 
-  let pinOk = false;
-  if (action === 'clear' || (action === 'notes' && b.pin)) {
-    const bad = pinError_(b.pin);
-    if (bad) return fail(bad);
-    pinOk = true;
-  }
-  if (action !== 'clear' && !pinOk && !test) {
+  // Who may do this: Clear and editing any GM's Notes are for the Admin role; everything else is
+  // for the GM (or Assistant GM) of that GM only. The Discord id and roles come from the Worker.
+  if (!test) {
     const who = resolveWho_(b.discordId, b.roles);
-    if (!who.canPost) return fail(who.why);
-    if (gm !== who.gm) return fail('You can only post for ' + who.gm + '.');
+    if (action === 'clear') {
+      if (!who.admin) return fail('Clearing the Trade Board is for Admins only.');
+    } else if (!(action === 'notes' && who.admin)) {
+      if (!who.canPost) return fail(who.why);
+      if (gm !== who.gm) return fail('You can only post for ' + who.gm + '.');
+    }
   }
   if (action === 'paste') return pasteTrades_(b, gm, fail, test);
   if (action === 'notes') return saveNotes_(b, gm, fail);
@@ -228,21 +226,6 @@ function savePost_(b) {
 }
 
 function toOpt_(v) { return (v === '' || v == null) ? '' : Number(v); }
-
-// Wrong Admin PIN counter: 5 tries, then locked for 10 minutes. Returns '' when the PIN is right.
-function pinError_(given) {
-  const cache = CacheService.getScriptCache();
-  const tries = Number(cache.get('pin_fail') || 0);
-  if (tries >= PIN_MAX_TRIES) return 'Too many wrong PINs. Try again in 10 minutes.';
-  const pin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
-  if (!pin) return 'Admin PIN is not set up (Script Properties > ADMIN_PIN).';
-  if (String(given || '') !== String(pin)) {
-    cache.put('pin_fail', String(tries + 1), PIN_LOCK_SECONDS);
-    return 'Wrong PIN.';
-  }
-  cache.remove('pin_fail');
-  return '';
-}
 
 // ---- Trade Board rows ------------------------------------------------------
 

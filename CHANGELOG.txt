@@ -230,3 +230,11 @@ Nov 27, 2026 - Trade Board paste, phase 2 (more formats)
 - Tier short forms: Prem, Vet, Chally, Ammy, Tendy, Prosp. Notes limit is 300 characters.
 - Vague lines are still not guessed; they can go to Notes.
 - Tested against the real sample in test/fixtures/trade_board_formats.txt.
+
+=====================================================================
+Nov 27, 2026 - Admin role replaces the Admin PIN
+=====================================================================
+- Clear and editing any GM's Notes now need the Admin Discord role (checked in Apps Script from the
+  roles the Worker sends), not the Admin PIN. Clear still needs a second click to confirm. The Admin
+  section only shows for Admins. ADMIN_PIN is no longer used.
+- A person who loses the Admin role keeps it on this site until their sign-in expires (14 days) or they sign out.

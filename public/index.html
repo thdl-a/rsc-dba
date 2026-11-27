@@ -302,7 +302,7 @@ function showSaved(){
 }
 // ---------- demo mode ----------
 // demo-data.json has the same shape as getData() in Code.gs. Trade Board posts are kept in
-// this browser only (DEMO_POSTS); the Admin PIN for Clear is "demo".
+// this browser only (DEMO_POSTS).
 var DEMO_POSTS = 'rscdb_demo_posts', DEMO_NOTES = 'rscdb_demo_notes', demoRaw = null;
 function demoLoad(){
   return fetch('demo-data.json', {cache:'no-cache'})
@@ -332,7 +332,6 @@ function demoSave(b){
       else posts = posts.filter(function(r){ return !(isT(r) && r.join('|')===tk); });
     }
   } else if (b.action==='clear') {
-    if (String(b.pin||'')!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
     posts = posts.filter(function(r){ return b.gm && String(r[0])!==String(b.gm); });
     if (b.gm) delete notes[b.gm]; else notes = {};
   } else if (b.action==='paste') {
@@ -353,7 +352,6 @@ function demoSave(b){
     }
   } else if (b.action==='notes') {
     if (!b.gm) return fail('Choose a GM.');
-    if (b.pin && String(b.pin)!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
     var t = String(b.text==null?'':b.text).trim();
     if (t.length>300) return fail('Notes can be up to 300 characters.');
     if (t) notes[b.gm] = t; else delete notes[b.gm];
@@ -439,7 +437,7 @@ function render(){
 }
 
 // ---------- Trade Board ----------
-var tbBusy = false, tbMsg = '', tbArm = false, tbPin = '', tbAdminOpen = false;
+var tbBusy = false, tbMsg = '', tbArm = false, tbAdminOpen = false;
 var TYPES = [['LTF','Looking to trade for (LTF)'],['LTA','Looking to trade away (LTA)'],['LTU','Looking to trade up (LTU)'],['LTD','Looking to trade down (LTD)']];
 function ord(n){ n=+n; var s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
 var RW='Round'; // 'Rd' while drawing the Trade Board
@@ -616,10 +614,9 @@ function renderTB_(){
     }).join('')+'</tbody></table></div>' : '<div class="note">Nothing posted'+(B.bt!=='All'||B.br!=='All'||B.bg!=='All'?' for these filters':'')+' yet.</div>';
 
   // admin
-  var ad = '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
+  var ad = !(ME && ME.admin) ? '' : '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
     '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
-    '<label>Admin PIN<input type="password" id="tbPin" autocomplete="off" inputmode="numeric" style="width:120px" value="'+esc(tbPin)+'"></label>'+
-    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</details>';
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</details>';
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
@@ -886,7 +883,7 @@ function tbTestPaste(){
 function adminNotes(){
   var g = tbAdminNotes.gm, val = tbAdminNotes.text!=null ? tbAdminNotes.text : (g ? (D.notes||{})[g] || '' : '');
   return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Choose a GM']].concat(D.gms), g)+'</select></label></div>'+
-    (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="300">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes (uses the PIN above)</button></div>' : '');
+    (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="300">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes</button></div>' : '');
 }
 function tbPostPaste(){
   var P = tbPaste, R = P.res, me = S.tb.me;
@@ -923,7 +920,7 @@ function tbSave(body, opts){
     var p = tbPost(body);
     if (tbApply(body.action, p)) job.undo = function(){ tbApply(body.action==='add'?'del':'add', p); };
     if (body.action==='add') { var A=S.tb.add; A.t=''; A.r=''; A.k=''; A.tr=''; A.tk=''; }
-  } else tbBusy = true;   // Clear waits for the server (needs the PIN)
+  } else tbBusy = true;   // Clear waits for the server
   tbQueue.push(job);
   tbMsg = 'Saving…'; render();
   tbNext();
@@ -1225,6 +1222,7 @@ document.addEventListener('change', function(e){
     var v = el.type==='checkbox' ? el.checked : el.value;
     if (el.dataset.num) v = +v;
     setPath(el.dataset.k, v);
+    if (el.dataset.k==='tb.clr') tbArm = false;
     if (el.dataset.k==='pf.tier') S.pf.round = 1;
     var TA = S.tb.add, kk = el.dataset.k;
     if (kk==='tb.add.ty') { TA.t=''; TA.r=''; TA.k=''; TA.tr=''; TA.tk=''; }
@@ -1248,7 +1246,6 @@ document.addEventListener('change', function(e){
   }
 });
 var qTimer;
-document.addEventListener('input', function(e){ if (e.target.id==='tbPin') { tbPin = e.target.value; if (tbArm) { tbArm=false; var bt=document.querySelector('[data-act="tbclear"]'); if (bt) bt.textContent='Clear '+(S.tb.clr?S.tb.clr+'’s list and notes':'everyone’s lists and notes'); } } });
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
@@ -1276,7 +1273,7 @@ document.addEventListener('click', function(e){
   if (act==='tbexample') { tbPaste.text = TB_EXAMPLE; tbPaste.res = null; render(); return; }
   if (act==='tbpostpaste') { tbPostPaste(); return; }
   if (act==='tbnotes') { var nt = $('tbNotesTxt'); tbSave({action:'notes', gm:S.tb.me, text: nt ? nt.value : ''}, {okMsg:'Notes saved.', onOk:function(){ tbNotesDraft = null; }}); return; }
-  if (act==='tbadminnotes') { var an = $('tbAdminNotesTxt'); if (tbAdminNotes.gm && an) { tbSave({action:'notes', gm:tbAdminNotes.gm, text:an.value, pin:tbPin}, {okMsg:'Notes saved.', onOk:function(){ tbAdminNotes.text = null; }}); tbPin=''; } return; }
+  if (act==='tbadminnotes') { var an = $('tbAdminNotesTxt'); if (tbAdminNotes.gm && an) { tbSave({action:'notes', gm:tbAdminNotes.gm, text:an.value}, {okMsg:'Notes saved.', onOk:function(){ tbAdminNotes.text = null; }}); } return; }
   if (act==='tbview') { S.tb.view = el.dataset.v; render(); return; }
   if (act==='tbtestadd') { var T=tbTest, mv2=T.ty==='LTU'||T.ty==='LTD'; if (T.gm && T.t && T.r) tbSave({action:'add', test:true, gm:T.gm, type:T.ty, tier:T.t, round:+T.r, pick:'', toRound:mv2?T.tr:'', toPick:''}, {okMsg:'Test entry saved.'}); return; }
   if (act==='tbtestpaste') { tbTestPaste(); return; }
@@ -1285,7 +1282,7 @@ document.addEventListener('click', function(e){
   if (act==='tbtestclearall') { tbSave({action:'cleartest', gm:''}, {okMsg:'All test entries removed.'}); return; }
   if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
   if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
-  if (act==='tbclear') { if (!tbArm) { tbArm=true; render(); return; } tbSave({action:'clear', gm:S.tb.clr, pin:tbPin}); tbPin=''; return; }
+  if (act==='tbclear') { if (!tbArm) { tbArm=true; render(); return; } tbArm=false; tbSave({action:'clear', gm:S.tb.clr}); return; }
   if (act==='addf') { S.tc[side].push({f:1, g:(side==='A'?S.tc.a:S.tc.b)||'', t:'', r:''}); render(); return; }
   if (act==='add') { S.tc[side].push(blankLine()); render(); }
   else if (act==='del') { S.tc[side].splice(+el.dataset.i,1); if (!S.tc[side].length) S.tc[side].push(blankLine()); render(); }

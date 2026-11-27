@@ -200,7 +200,7 @@ test('add checks ownership (LTA needs an owned, non-keeper pick), round count an
   assert.match(bad({ type: 'LTA', tier: 'Rival', round: 2, toRound: 1 }), /Only LTU and LTD/);
 });
 
-test('del works even when the pick is no longer owned; clear needs the PIN', () => {
+test('del works even when the pick is no longer owned; clear is for the Admin role', () => {
   const w = world();
   saved(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 2, pick: 3 })));
   w.book.getSheetByName('Picks Data').cells[3][5] = 'Bravo';          // pick 3 traded away since
@@ -208,9 +208,10 @@ test('del works even when the pick is no longer owned; clear needs the PIN', () 
   saved(w.api.savePost_(as('111', { action: 'del', gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 2, pick: 3 })));
   assert.equal(rows(w).length, 0);
   saved(w.api.savePost_(as('222', { action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
-  assert.match(JSON.parse(w.api.savePost_({ action: 'clear', gm: '', pin: 'wrong' })).postError, /Wrong PIN/);
+  assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'clear', gm: '' }))).postError, /Admins only/);     // a GM cannot
+  assert.match(JSON.parse(w.api.savePost_({ action: 'clear', gm: '', pin: '4321' })).postError, /Admins only/);   // the old PIN no longer works
   assert.equal(rows(w).length, 1);
-  saved(w.api.savePost_({ action: 'clear', gm: '', pin: '4321' }));
+  saved(w.api.savePost_({ action: 'clear', gm: '', discordId: '444', roles: ['400096325678530580'] }));
   assert.equal(rows(w).length, 0);
 });
 
@@ -267,14 +268,14 @@ test('paste: limits (200 entries per paste, 1000 rows on the board)', () => {
 });
 
 // ---- notes -------------------------------------------------------------------------------
-test('notes: a GM saves their own; others are refused; the Admin PIN allows any GM; 300 characters max', () => {
+test('notes: a GM saves their own; others are refused; the Admin role allows any GM; 300 characters max', () => {
   const w = world();
   const out = saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: '  Open to player trades.  ' })));
   assert.equal(out.notes.Alpha, 'Open to player trades.');
   assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'notes', gm: 'Bravo', text: 'x' }))).postError, /only post for Alpha/);
   assert.match(JSON.parse(w.api.savePost_(as('444', { action: 'notes', gm: 'Bravo', text: 'x' }))).postError, /Only GMs/);
-  assert.match(JSON.parse(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'x', pin: 'bad' })).postError, /Wrong PIN/);
-  assert.equal(saved(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'Admin edit', pin: '4321' })).notes.Bravo, 'Admin edit');
+  assert.match(JSON.parse(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'x', pin: '4321' })).postError, /Sign in again|Only GMs/);   // the old PIN no longer works
+  assert.equal(saved(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'Admin edit', discordId: '444', roles: ['400096325678530580'] })).notes.Bravo, 'Admin edit');
   assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'x'.repeat(301) }))).postError, /300 characters/);
   assert.equal(saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: '' }))).notes.Alpha, undefined);   // empty clears
 });
@@ -432,9 +433,9 @@ test('Clear removes the Notes too: one GM, or everyone', () => {
   saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'a notes' })));
   saved(w.api.savePost_(as('222', { action: 'notes', gm: 'Bravo', text: 'b notes' })));
   saved(w.api.savePost_(as('222', { action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
-  const one = saved(w.api.savePost_({ action: 'clear', gm: 'Alpha', pin: '4321' }));
+  const one = saved(w.api.savePost_({ action: 'clear', gm: 'Alpha', discordId: '444', roles: ['400096325678530580'] }));
   assert.equal(one.notes.Alpha, undefined); assert.equal(one.notes.Bravo, 'b notes'); assert.equal(one.posts.length, 1);
-  const all = saved(w.api.savePost_({ action: 'clear', gm: '', pin: '4321' }));
+  const all = saved(w.api.savePost_({ action: 'clear', gm: '', discordId: '444', roles: ['400096325678530580'] }));
   assert.deepEqual(all.notes, {}); assert.equal(all.posts.length, 0);
   assert.equal(w.book.getSheetByName('Trade Notes').cells[0][0], 'GM');   // header kept
 });
