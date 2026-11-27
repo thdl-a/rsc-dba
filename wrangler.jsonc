@@ -1,0 +1,23 @@
+// Cloudflare Worker for the RSC Draft Board Analyzer (https://dba.rscna.workers.dev).
+// Deployed by Workers Builds on every push to main.
+// Secrets (DISCORD_CLIENT_SECRET, SESSION_SECRET, GAS_SECRET) are set with
+// `wrangler secret put` and never live in this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dba",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "DISCORD_CLIENT_ID": "1575678666242007051",
+    "GUILD_ID": "395806681994493964",
+    // Management roles: access passes if the member has ANY of these.
+    "MGMT_ROLE_IDS": "400096325678530580,400097901352714261,400098106307248129,607719471196536843,400097026651455489",
+    "GAS_URL": "https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9yhMGfrt48XIa_IlapHrd_8kTC5KL-AE8xLMZpHzSblf/exec"
+  }
+}
