@@ -118,6 +118,9 @@ h4{margin:0 0 6px;font-size:14px}
 @media (max-width:1000px){.tbgrid{grid-template-columns:1fr}}
 .cols2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .prow{display:flex;align-items:center;gap:4px;margin:4px 0}
+pre.ex{background:var(--band);border-radius:6px;padding:8px;margin:6px 0;overflow:auto;font-size:12px}
+.notetext{white-space:pre-wrap;word-break:break-word;margin-top:2px}
+#tbPasteTxt{min-height:170px}
 button.x{padding:0 6px;line-height:18px;color:var(--muted)}
 td.tags{white-space:normal;min-width:180px}
 .tag{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--band);margin:1px 4px 1px 0;font-size:12px;white-space:nowrap;border:1px solid transparent}
@@ -174,6 +177,8 @@ var S = {
   tp:{sort:'gm',dir:1,tier:'All',q:''}
 };
 var D = null;          // indexed data
+var ME = null;         // who this person may post for (/api/me): {canPost, gm, franchise, how, why}
+var tbPaste = {open:false, text:'', res:null, move:false}, tbNotesDraft = null, tbAdminNotes = {gm:'', text:null};
 var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false;
 var AUTO_MS = 120000;  // auto refresh every 2 min while visible and active
 var IDLE_MS = 1800000; // stop auto refresh after 30 min with no activity
@@ -220,6 +225,7 @@ function index(raw){
   d.posts = (raw.posts||[]).map(function(x){ return {g:String(x[0]), ty:({Want:'LTF',Offer:'LTA'})[x[1]]||x[1], t:String(x[2]), r:+x[3], k:opt(x[4]), tr:opt(x[5]), tk:opt(x[6])}; })
     .filter(function(x){ var k=[x.g,x.ty,x.t,x.r,x.k,x.tr,x.tk].join('|'); if (postSet[k] || !x.r) return false; postSet[k]=1; return true; });
   d.postSet = postSet;
+  d.notes = (raw.notes && typeof raw.notes==='object') ? raw.notes : {};
   d.own = {}; d.picks.forEach(function(p){ if (p.w && !p.k) { var k=p.w+'|'+p.t+'|'+p.r; (d.own[k]=d.own[k]||[]).push(+p.p); } });
   for (var ok in d.own) d.own[ok].sort(function(a,b){return a-b;});
   d.byKey = {}; d.picks.forEach(function(p){ d.byKey[p.t+'|'+p.p] = p; });
@@ -259,7 +265,7 @@ function load(force){
       D = index(raw);
     } catch(e) { fail(e); return; }
     remember(json);
-    fixState(); renderHeader(); renderTabs(); render();
+    fixState(); renderHeader(); renderTabs(); if (!typingNow()) render();
   };
   var bad = function(err){
     loading = false;
@@ -269,6 +275,7 @@ function load(force){
   if (DEMO) demoLoad().then(ok, bad);
   else fetch(API_DATA + (force ? '?force=1' : ''), {cache:'no-store'}).then(apiText).then(ok, bad);
 }
+function typingNow(){ var a = document.activeElement; return !!a && /^tb(PasteTxt|NotesTxt|AdminNotesTxt)$/.test(a.id); }
 // Reads a reply from /api/*. 401 = the sign-in expired; other errors carry a JSON message.
 function apiText(r){
   return r.text().then(function(t){
@@ -295,12 +302,13 @@ function showSaved(){
 // ---------- demo mode ----------
 // demo-data.json has the same shape as getData() in Code.gs. Trade Board posts are kept in
 // this browser only (DEMO_POSTS); the Admin PIN for Clear is "demo".
-var DEMO_POSTS = 'rscdb_demo_posts', demoRaw = null;
+var DEMO_POSTS = 'rscdb_demo_posts', DEMO_NOTES = 'rscdb_demo_notes', demoRaw = null;
 function demoLoad(){
   return fetch('demo-data.json', {cache:'no-cache'})
     .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
     .then(function(raw){
       try { var p = JSON.parse(localStorage.getItem(DEMO_POSTS) || 'null'); if (Array.isArray(p)) raw.posts = p; } catch(e) {}
+      try { var n = JSON.parse(localStorage.getItem(DEMO_NOTES) || 'null'); if (n && typeof n==='object') raw.notes = n; } catch(e) {}
       raw.builtAt = Date.now();
       demoRaw = raw;
       return JSON.stringify(raw);
@@ -310,10 +318,32 @@ function demoSave(b){
   var fail = function(m){ return JSON.stringify({postError:m}); };
   if (!demoRaw) return fail('Demo data is not loaded yet.');
   var o = function(v){ return (v===''||v==null) ? '' : +v; };
-  var posts = demoRaw.posts.slice();
+  var posts = demoRaw.posts.slice(), notes = Object.assign({}, demoRaw.notes || {});
   if (b.action==='clear') {
     if (String(b.pin||'')!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
     posts = posts.filter(function(r){ return b.gm && String(r[0])!==String(b.gm); });
+  } else if (b.action==='paste') {
+    var es = Array.isArray(b.entries) ? b.entries : [], add = String(b.notesAdd||'').trim();
+    if (!b.gm) return fail('Choose a GM.');
+    if (!es.length && !add) return fail('Nothing to post.');
+    if (es.length) {
+      posts = posts.filter(function(r){ return String(r[0])!==String(b.gm); });
+      es.forEach(function(e){
+        var row = [String(b.gm), e.type, String(e.tier), +e.round, o(e.pick), o(e.toRound), o(e.toPick)];
+        if (!posts.some(function(r){ return r.join('|')===row.join('|'); })) posts.push(row);
+      });
+    }
+    if (add) {
+      var old = notes[b.gm] || '';
+      notes[b.gm] = old ? old+'\n'+add : add;
+      if (notes[b.gm].length>2000) return fail('Your Notes would be over 2000 characters. Shorten your Notes first.');
+    }
+  } else if (b.action==='notes') {
+    if (!b.gm) return fail('Choose a GM.');
+    if (b.pin && String(b.pin)!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
+    var t = String(b.text==null?'':b.text).trim();
+    if (t.length>2000) return fail('Notes can be up to 2000 characters.');
+    if (t) notes[b.gm] = t; else delete notes[b.gm];
   } else {
     var row = [String(b.gm), b.type, String(b.tier), +b.round, o(b.pick), o(b.toRound), o(b.toPick)], key = row.join('|');
     var same = function(r){ return r.join('|')===key; };
@@ -321,8 +351,8 @@ function demoSave(b){
     else if (b.action==='del') posts = posts.filter(function(r){ return !same(r); });
     else return fail('Unknown action.');
   }
-  demoRaw.posts = posts; demoRaw.builtAt = Date.now();
-  try { localStorage.setItem(DEMO_POSTS, JSON.stringify(posts)); } catch(e) {}
+  demoRaw.posts = posts; demoRaw.notes = notes; demoRaw.builtAt = Date.now();
+  try { localStorage.setItem(DEMO_POSTS, JSON.stringify(posts)); localStorage.setItem(DEMO_NOTES, JSON.stringify(notes)); } catch(e) {}
   return JSON.stringify(demoRaw);
 }
 
@@ -347,6 +377,7 @@ function fixState(){
   if (S.pbt.hl && D.gms.indexOf(S.pbt.hl)<0) S.pbt.hl='';
   if (S.tp.tier!=='All' && S.tp.tier!=='Not Playing' && tn.indexOf(S.tp.tier)<0) S.tp.tier='All';
   if (S.tb.me && D.gms.indexOf(S.tb.me)<0) S.tb.me='';
+  if (!S.tb.me && ME && ME.canPost && ME.gm && ME.gm!=='*' && D.gms.indexOf(ME.gm)>=0) S.tb.me = ME.gm;
   if (['LTF','LTA','LTU','LTD'].indexOf(S.tb.add.ty)<0) S.tb.add = {ty:'LTF',t:'',r:'',k:'',tr:'',tk:''};
   if (S.tb.clr && D.gms.indexOf(S.tb.clr)<0) S.tb.clr='';
   if (S.tb.bt!=='All' && tn.indexOf(S.tb.bt)<0) S.tb.bt='All';
@@ -462,7 +493,7 @@ function tbMatches(me){
 }
 function renderTB(){ RW='Rd'; try { return renderTB_(); } finally { RW='Round'; } }
 function renderTB_(){
-  var me = S.tb.me, A = S.tb.add;
+  var me = S.tb.me, A = S.tb.add, canEdit = canPostFor(me);
   var h = '<div class="banner ok" style="margin-bottom:10px"><b>How it works:</b> 1) Choose a GM. 2) Add what you’re looking to trade for, away, up or down. 3) See who matches.<br><span class="note">Numbers in brackets are the overall pick. <i>Gray italic</i> = owned but not listed. <span class="tag hit">Highlighted</span> = matches your list. Keepers are left out.</span></div>'+
     '<div class="controls"><label>GM Name<select data-k="tb.me">'+opts([['','Choose your GM']].concat(D.gms), me)+'</select></label>'+
     '<span><button data-act="tbview" data-v="mine"'+(S.tb.view==='mine'?' class="primary"':'')+'>My trades</button> '+
@@ -474,6 +505,7 @@ function renderTB_(){
   var mine = '<h4>'+(me?esc(me)+'’s ':'')+'Trade Board</h4>';
   if (!me) mine += '<div class="note">Choose your name above to add to your list.</div>';
   else {
+    if (!canEdit) mine += '<div class="banner warn" style="margin:6px 0">'+esc(editWhy())+'</div>';
     var giveType = A.ty!=='LTF', moveType = A.ty==='LTU'||A.ty==='LTD';
     var tierOpts = giveType ? D.tierNames.filter(function(t){ return D.picks.some(function(p){ return p.w===me && !p.k && p.t===t; }); }) : D.tierNames.slice();
     var roundOpts = [], pickOpts = [], toRounds = [], toPicks = [];
@@ -488,7 +520,7 @@ function renderTB_(){
     var key = me+'|'+A.ty+'|'+A.t+'|'+A.r+'|'+A.k+'|'+(moveType?A.tr:'')+'|'+(moveType?A.tk:'');
     var dup = A.t && A.r && D.postSet[key];
     var can = A.t && A.r && !dup && !tbBusy;
-    mine += '<div class="controls">'+
+    if (canEdit) mine += '<div class="controls">'+
       '<label>Type<select data-k="tb.add.ty">'+opts(TYPES,A.ty)+'</select></label>'+
       '<label>Tier<select data-k="tb.add.t">'+opts([['','Tier']].concat(tierOpts),A.t)+'</select></label>'+
       '<label>Round<select data-k="tb.add.r" data-num="1">'+opts([['','Round']].concat(roundOpts.map(function(r){return [r,ord(r)];})),A.r)+'</select></label>'+
@@ -498,13 +530,16 @@ function renderTB_(){
       '<button class="primary" data-act="tbadd"'+(can?'':' disabled')+'>Add</button></div>'+
       (dup?'<div class="note">Already on your list.</div>':'')+
       (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'');
+    else if (tbMsg) mine += '<div class="note">'+esc(tbMsg)+'</div>';
+    if (canEdit) mine += renderPaste(me);
+    mine += renderNotes(me, canEdit);
     TYPES.forEach(function(ty){
       var xs = postsOf(me,[ty[0]]);
       if (!xs.length) return;
       mine += '<div style="margin-top:8px"><b>'+esc(ty[1])+'</b>'+xs.map(function(x){
         var bad = !validPost(x);
         return '<div class="prow">'+tag(postText(x), bad?'bad':'', x.t)+(bad?'<span class="bad note"> no longer owned</span>':'')+
-          '<button class="x" data-act="tbdel" data-ty="'+x.ty+'" data-t="'+esc(x.t)+'" data-r="'+x.r+'" data-pk="'+x.k+'" data-tr="'+x.tr+'" data-tk="'+x.tk+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button></div>';
+          (canEdit ? '<button class="x" data-act="tbdel" data-ty="'+x.ty+'" data-t="'+esc(x.t)+'" data-r="'+x.r+'" data-pk="'+x.k+'" data-tr="'+x.tr+'" data-tk="'+x.tk+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button>' : '')+'</div>';
       }).join('')+'</div>';
     });
     if (!postsOf(me,['LTF','LTA','LTU','LTD']).length) mine += '<div class="note">Nothing on your list yet.</div>';
@@ -531,6 +566,7 @@ function renderTB_(){
   var rl = []; for (var q=1;q<=D.maxRounds;q++) rl.push([q,ord(q)]);
   var fit = function(t,r){ return (B.bt==='All'||t===B.bt) && (B.br==='All'||+r===+B.br); };
   var posters = {}; D.posts.forEach(function(x){ posters[x.g]=1; });
+  if (B.bt==='All' && B.br==='All') Object.keys(D.notes||{}).forEach(function(g){ posters[g]=1; });
   var gmsB = (B.owned ? D.gms : D.gms.filter(function(g){return posters[g];})).filter(function(g){ return g!==me && (B.bg==='All'||g===B.bg); });
   var myWantKeys = {}, myGiveKeys = {};
   if (me) postsOf(me,['LTF','LTA','LTU','LTD']).filter(validPost).forEach(function(x){
@@ -545,7 +581,7 @@ function renderTB_(){
       var a = key.split('|'); if (a[0]!==g) return; var t=a[1], r=+a[2]; if (!fit(t,r)) return;
       var left = D.own[key].filter(function(p){ return !listed[t+'|'+p]; }); if (left.length) extra.push({t:t, r:r, picks:left});
     }); extra.sort(byTR); }
-    if (!ps.length && !extra.length) return;
+    if (!ps.length && !extra.length && !((B.bt==='All' && B.br==='All') && (D.notes||{})[g])) return;
     rows.push({g:g, ps:ps, extra:extra, m:mBy[g], rank: g===me?0:(mBy[g]?mBy[g].rank:9)});
   });
   rows.sort(function(a,b){ return a.rank-b.rank || cmpName(a.g,b.g); });
@@ -562,7 +598,7 @@ function renderTB_(){
         return tag((x.ty==='LTU'||x.ty==='LTD'?x.ty+' ':'')+postText(x), hit?'hit':'', x.t); }).join(''); };
       var away = cell(['LTA']) + r.extra.map(function(x){ return tag(fmt(x.t,x.r,x.picks), 'own'+(other&&hitGive(x.t,x.picks)?' hit':''), x.t); }).join('');
       var dash = '<span class="note">—</span>';
-      return '<tr class="'+(r.g===me?'m-me':r.m?'m-'+r.m.cls:'')+'"><td>'+esc(r.g)+'</td><td class="tags">'+(away||dash)+'</td><td class="tags">'+(cell(['LTF'])||dash)+'</td><td class="tags">'+(cell(['LTU','LTD'])||dash)+'</td>'+
+      return '<tr class="'+(r.g===me?'m-me':r.m?'m-'+r.m.cls:'')+'"><td>'+esc(r.g)+noteHtml(r.g)+'</td><td class="tags">'+(away||dash)+'</td><td class="tags">'+(cell(['LTF'])||dash)+'</td><td class="tags">'+(cell(['LTU','LTD'])||dash)+'</td>'+
         (me?'<td>'+(r.g===me?'You':r.m?esc(r.m.label):'')+'</td>':'')+'</tr>';
     }).join('')+'</tbody></table></div>' : '<div class="note">Nothing posted'+(B.bt!=='All'||B.br!=='All'||B.bg!=='All'?' for these filters':'')+' yet.</div>';
 
@@ -570,10 +606,162 @@ function renderTB_(){
   var ad = '<details style="margin-top:16px"'+(tbAdminOpen?' open':'')+' data-admin="1"><summary class="note">Admin</summary><div class="controls" style="margin-top:8px">'+
     '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(D.gms), S.tb.clr)+'</select></label>'+
     '<label>Admin PIN<input type="password" id="tbPin" autocomplete="off" inputmode="numeric" style="width:120px" value="'+esc(tbPin)+'"></label>'+
-    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+'</details>';
+    '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list':'everyone’s lists'))+'</button>'+(DEMO?'<span class="note">Demo PIN: demo</span>':'')+'</div>'+(tbMsg&&tbAdminOpen?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+'</details>';
 
   return h+(S.tb.view==='all' ? '<div>'+bd+'</div>' : '<div class="tbgrid"><div>'+mine+'</div><div>'+mt+'</div></div>')+ad;
 }
+
+// ---------- Trade Board: who can post, paste, Notes ----------
+// ME comes from /api/me: {canPost, gm, franchise, how, why}. gm '*' = demo (any GM).
+function canPostFor(gm){ return !!(ME && ME.canPost && gm && (ME.gm==='*' || ME.gm===gm)); }
+function editWhy(){
+  if (!ME) return 'Checking who you can post for…';
+  if (ME.canPost) return 'You can only post for '+ME.gm+'. Choose '+ME.gm+' above to add trades.';
+  return ME.why || 'You can view the Trade Board but not post.';
+}
+function loadMe(){
+  if (DEMO) { ME = {canPost:true, gm:'*', franchise:'', how:'demo', why:''}; return; }
+  var set = function(m){ ME = m; if (D) { fixState(); render(); } };
+  fetch('/api/me', {cache:'no-store'}).then(apiText).then(function(t){
+    var o; try { o = JSON.parse(t); } catch(e) { o = {}; }
+    set(o.who || {canPost:false, gm:'', why:o.message || 'Could not check who you can post for. Try Refresh in a minute.'});
+  }, function(err){
+    set({canPost:false, gm:'', why: err && err.auth ? 'Your sign-in has expired. Sign in again.' : 'Could not check who you can post for ('+(err && err.message || err)+'). Try Refresh in a minute.'});
+  });
+}
+
+// BEGIN PARSER (the node tests read this block out of index.html)
+// Reads pasted trades. A heading line (LTF, LTA, LTU or LTD, also LTTF ... and any case, with or
+// without a colon) sets the type for the lines under it. A trade line is
+//   Tier Round [(pick)] [-> [Tier] Round [(pick)]]        e.g.  Master 2nd (29)   Rival 2nd -> 1st
+// Returns {rows:[{n, raw, kind:'entry'|'unread'|'error', e, msg}]}; e = {type, tier, round, pick,
+// toRound, toPick} ('' = not given). Lines it cannot read are 'unread' (the GM can move them to Notes).
+function parseTrades(text, tierNames){
+  var rows = [], type = '';
+  var names = (tierNames||[]).slice().sort(function(a,b){ return b.length-a.length; })
+    .map(function(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+  var TR = '(' + names.join('|') + ')', RD = '(\\d+)(?:st|nd|rd|th)?(?:\\s+round)?', PK = '(?:\\s*\\((\\d+)\\))?';
+  var entry = names.length ? new RegExp('^' + TR + '\\s+' + RD + PK + '(?:\\s*->\\s*(?:' + TR + '\\s+)?' + RD + PK + ')?$', 'i') : null;
+  var head = /^lt(?:t)?([fadu])\s*:?$/i;
+  String(text||'').split(/\r?\n/).forEach(function(line, i){
+    var n = i + 1, raw = line.trim();
+    var s = raw.replace(/\s*(?:-+>|=>|→|—>|➜)\s*/g, ' -> ').replace(/\s+/g, ' ').trim();
+    if (!s || /^[-–—_=*•·\s]+$/.test(s)) return;
+    var h = head.exec(s);
+    if (h) { type = 'LT' + h[1].toUpperCase(); return; }
+    var m = entry && entry.exec(s);
+    if (!m) { rows.push({n:n, raw:raw, kind:'unread'}); return; }
+    if (!type) { rows.push({n:n, raw:raw, kind:'error', msg:'There is no heading (LTF, LTA, LTU or LTD) above this line.'}); return; }
+    var tier = names.length ? (tierNames.filter(function(t){ return t.toLowerCase()===m[1].toLowerCase(); })[0] || m[1]) : m[1];
+    var arrow = m[5] !== undefined;
+    if (arrow && (type==='LTF' || type==='LTA')) { rows.push({n:n, raw:raw, kind:'error', msg:'An arrow (->) only works under LTU or LTD.'}); return; }
+    if (m[4] && m[4].toLowerCase() !== tier.toLowerCase()) { rows.push({n:n, raw:raw, kind:'error', msg:'Trading up or down stays within one tier.'}); return; }
+    rows.push({n:n, raw:raw, kind:'entry', e:{type:type, tier:tier, round:+m[2], pick:m[3]?+m[3]:'', toRound:arrow?+m[5]:'', toPick:m[6]?+m[6]:''}});
+  });
+  return {rows: rows};
+}
+// END PARSER
+
+// What is wrong with one parsed entry for GM gm ('' = fine). Also tidies it: "same round" = blank.
+function tbCheck(e, gm){
+  var t = D.tierBy[e.tier]; if (!t) return 'Unknown tier.';
+  if (!(e.round>=1 && e.round<=t.rounds)) return e.tier+' has '+t.rounds+' round'+(t.rounds===1?'':'s')+'.';
+  if (e.toRound!=='' && !(e.toRound>=1 && e.toRound<=t.rounds)) return e.tier+' has '+t.rounds+' round'+(t.rounds===1?'':'s')+'.';
+  if (e.pick!=='') { var p = D.byKey[e.tier+'|'+e.pick]; if (!p || p.r!==e.round) return 'Pick '+e.pick+' is not a '+e.tier+' round '+e.round+' pick.'; }
+  if (e.toPick!=='') { var tr = e.toRound===''?e.round:e.toRound, q = D.byKey[e.tier+'|'+e.toPick]; if (!q || q.r!==tr) return 'Pick '+e.toPick+' is not a '+e.tier+' round '+tr+' pick.'; }
+  if (e.type!=='LTF' && !ownedSet(gm,e.tier,e.round,e.pick).length) return 'You do not own a tradable '+e.tier+' round '+e.round+' pick'+(e.pick===''?'':' numbered '+e.pick)+'.';
+  if (e.type==='LTU' && e.toRound!=='' && e.toRound>e.round) return 'Trading up goes to the same or an earlier round.';
+  if (e.type==='LTD' && e.toRound!=='' && e.toRound<e.round) return 'Trading down goes to the same or a later round.';
+  if (e.toRound===e.round && e.toPick==='') e.toRound = '';
+  return '';
+}
+var TB_EXAMPLE = 'LTF:\nRival 2nd\nChallenger 3rd\n\nLTA:\nMaster 3rd (68)\n\nLTU:\nMaster 2nd (29)\nRival 1st (14) -> 1st\n\nLTD:\nElite 1st (11)\nElite 2nd (47) -> 3rd\n';
+function tbPreviewRun(){
+  var me = S.tb.me, P = tbPaste, ta = $('tbPasteTxt');
+  if (ta) P.text = ta.value;
+  var parsed = parseTrades(P.text, D.tierNames), R = {entries:[], unread:[], errors:[]}, seen = {};
+  parsed.rows.forEach(function(r){
+    if (r.kind==='unread') { R.unread.push(r); return; }
+    if (r.kind==='error') { R.errors.push(r); return; }
+    var msg = tbCheck(r.e, me);
+    if (msg) { R.errors.push({n:r.n, raw:r.raw, msg:msg}); return; }
+    var k = [r.e.type,r.e.tier,r.e.round,r.e.pick,r.e.toRound,r.e.toPick].join('|');
+    if (seen[k]) return; seen[k] = 1;
+    R.entries.push({n:r.n, raw:r.raw, e:r.e});
+  });
+  if (!parsed.rows.length) R.errors.push({n:0, raw:'', msg:'There is nothing to read yet. Paste your trades above.'});
+  if (R.entries.length > 200) R.errors.push({n:0, raw:'', msg:'That is more than 200 trades. Post them in smaller pastes.'});
+  P.res = R; P.move = false; tbMsg = '';
+  render();
+}
+function pasteResultHtml(me){
+  var P = tbPaste, R = P.res; if (!R) return '';
+  var cur = postsOf(me,['LTF','LTA','LTU','LTD']).length;
+  var h = '<div id="tbPreview" style="margin-top:10px">';
+  if (R.errors.length) h += '<div class="banner bad"><b>Fix these before posting.</b> Nothing is posted until every line is right.<ul>'+
+    R.errors.map(function(x){ return '<li>'+(x.n?'Line '+x.n+': <code>'+esc(x.raw)+'</code> — ':'')+esc(x.msg)+'</li>'; }).join('')+'</ul></div>';
+  if (R.unread.length) h += '<div class="banner warn"><b>'+R.unread.length+' line'+(R.unread.length===1?'':'s')+' not understood:</b><ul>'+
+    R.unread.map(function(x){ return '<li>Line '+x.n+': <code>'+esc(x.raw)+'</code></li>'; }).join('')+'</ul>'+
+    '<label class="inline"><input type="checkbox" id="tbMove"'+(P.move?' checked':'')+'> Move '+(R.unread.length===1?'this line':'these lines')+' to my Notes</label>'+
+    '<div class="note">Or fix '+(R.unread.length===1?'it':'them')+' in the box above and press Preview again.</div></div>';
+  if (R.entries.length) {
+    h += '<div><b>Here is how your '+R.entries.length+' trade'+(R.entries.length===1?'':'s')+' will look.</b> Posting replaces your '+cur+' current entr'+(cur===1?'y':'ies')+'.</div>';
+    TYPES.forEach(function(ty){
+      var xs = R.entries.filter(function(x){ return x.e.type===ty[0]; });
+      if (!xs.length) return;
+      h += '<div style="margin-top:6px"><b>'+esc(ty[1])+'</b><div>'+xs.map(function(x){
+        var p = {g:me, ty:x.e.type, t:x.e.tier, r:x.e.round, k:x.e.pick, tr:x.e.toRound, tk:x.e.toPick};
+        return tag(postText(p), '', p.t);
+      }).join('')+'</div></div>';
+    });
+  } else if (!R.errors.length) h += '<div class="note">No trades found, so your current list stays as it is.</div>';
+  var needMove = R.unread.length>0 && !P.move;
+  var ok = !R.errors.length && !needMove && (R.entries.length>0 || (P.move && R.unread.length>0)) && !tbBusy;
+  h += '<div class="controls" style="margin-top:8px"><button class="primary" data-act="tbpostpaste"'+(ok?'':' disabled')+'>'+
+    (R.entries.length ? 'Post '+R.entries.length+' trade'+(R.entries.length===1?'':'s')+' (replaces your '+cur+')' : 'Add the lines to my Notes')+'</button>'+
+    (needMove && !R.errors.length ? '<span class="note">Tick “Move to my Notes” or fix the lines first.</span>' : '')+'</div></div>';
+  return h;
+}
+function renderPaste(me){
+  var P = tbPaste;
+  var h = '<div style="margin-top:12px"><button data-act="tbpaste">'+(P.open?'Hide the paste box':'Paste trades')+'</button> <span class="note">Add many at once instead of one by one.</span></div>';
+  if (!P.open) return h;
+  h += '<div class="banner ok" style="margin-top:8px"><b>Paste your trades</b><br>'+
+    'Put a heading line (<b>LTF</b> trade for, <b>LTA</b> trade away, <b>LTU</b> trade up, <b>LTD</b> trade down), then one pick per line:'+
+    '<pre class="ex">'+esc(TB_EXAMPLE)+'</pre>'+
+    '<div class="note">Edit the example to your own picks. A number in brackets is the pick number, like (29). <b>-&gt;</b> means trade into that round. Tiers are written in full (Challenger, not Chally). '+
+    'Pasting <b>replaces</b> everything you have posted now. You will see exactly how each line was read before anything is posted, and lines that are not trades (like “Futures”) can go to your Notes.</div></div>'+
+    '<textarea id="tbPasteTxt" rows="10" placeholder="LTF:&#10;Rival 2nd">'+esc(P.text)+'</textarea>'+
+    '<div class="controls"><button class="primary" data-act="tbpreview">Preview</button> <button data-act="tbexample">Insert the example</button></div>'+
+    pasteResultHtml(me);
+  return h;
+}
+
+function notesValue(gm){ return (tbNotesDraft && tbNotesDraft.gm===gm) ? tbNotesDraft.text : ((D.notes||{})[gm]||''); }
+function renderNotes(me, canEdit){
+  var txt = (D.notes||{})[me] || '';
+  if (!canEdit) return txt ? '<div style="margin-top:12px"><b>Notes</b><div class="notetext">'+esc(txt)+'</div></div>' : '';
+  return '<div style="margin-top:14px"><b>Notes</b> <span class="note">Anything that is not a trade line: player trades, flexibility, and so on. Everyone with access can read it (up to 2000 characters).</span>'+
+    '<textarea id="tbNotesTxt" rows="4" maxlength="2000">'+esc(notesValue(me))+'</textarea>'+
+    '<div class="controls"><button data-act="tbnotes"'+(tbBusy?' disabled':'')+'>Save notes</button></div></div>';
+}
+function noteHtml(gm){ var t = (D.notes||{})[gm]; return t ? '<div class="note notetext">'+esc(t)+'</div>' : ''; }
+function adminNotes(){
+  var g = tbAdminNotes.gm, val = tbAdminNotes.text!=null ? tbAdminNotes.text : (g ? (D.notes||{})[g] || '' : '');
+  return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Choose a GM']].concat(D.gms), g)+'</select></label></div>'+
+    (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="2000">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes (uses the PIN above)</button></div>' : '');
+}
+function tbPostPaste(){
+  var P = tbPaste, R = P.res, me = S.tb.me;
+  if (!R || !canPostFor(me)) return;
+  var entries = R.entries.map(function(x){ var e = x.e; return {type:e.type, tier:e.tier, round:e.round, pick:e.pick, toRound:e.toRound, toPick:e.toPick}; });
+  var cur = postsOf(me,['LTF','LTA','LTU','LTD']).length;
+  tbSave({action:'paste', gm:me, entries:entries, notesAdd: P.move ? R.unread.map(function(x){ return x.raw; }).join('\n') : ''}, {
+    okMsg: entries.length ? 'Posted '+entries.length+' trade'+(entries.length===1?'':'s')+', replacing your '+cur+'.' : 'Added to your Notes.',
+    onOk: function(){ tbPaste = {open:false, text:'', res:null, move:false}; tbNotesDraft = null; }
+  });
+}
+
 // Trade Board saves: add/remove show instantly, then save in the background one at a time.
 // If the server rejects a save, that change is undone and the reason is shown.
 var tbQueue = [], tbRunning = false;
@@ -589,10 +777,11 @@ function tbApply(action, p){   // change the local list; returns true if somethi
   D.posts = D.posts.filter(function(x){ return tbKey(x)!==k; }); delete D.postSet[k];
   return D.posts.length!==before;
 }
-function tbSave(body){
+function tbSave(body, opts){
+  opts = opts || {};
   body.gm = body.gm!=null ? body.gm : S.tb.me;
   tbArm = false;
-  var job = {body:body, undo:null};
+  var job = {body:body, undo:null, okMsg:opts.okMsg, onOk:opts.onOk};
   if (body.action==='add' || body.action==='del') {
     var p = tbPost(body);
     if (tbApply(body.action, p)) job.undo = function(){ tbApply(body.action==='add'?'del':'add', p); };
@@ -617,7 +806,8 @@ function tbNext(){
     if (o.postError) { reject(o.postError); return; }
     if (!tbQueue.length) {   // last pending save: show exactly what the server has
       try { D = index(o); remember(json); lastLoad = Date.now(); } catch(e) {}
-      tbMsg = body.action==='add' ? 'Saved.' : body.action==='del' ? 'Removed.' : 'Cleared.';
+      if (job.onOk) job.onOk();
+      tbMsg = job.okMsg || (body.action==='add' ? 'Saved.' : body.action==='del' ? 'Removed.' : 'Cleared.');
       fixState(); renderHeader();
     }
     tbBusy = false; render(); done();
@@ -881,6 +1071,8 @@ function renderTP(){
 function setPath(path, val){ var a=path.split('.'), o=S; for (var i=0;i<a.length-1;i++) o=o[a[i]]; o[a[a.length-1]]=val; }
 document.addEventListener('change', function(e){
   var el = e.target; lastActivity = Date.now();
+  if (el.id==='tbMove') { tbPaste.move = el.checked; render(); return; }
+  if (el.id==='tbAdminGm') { tbAdminNotes = {gm:el.value, text:null}; render(); return; }
   if (el.dataset.k && el.dataset.k!=='tp.q') {
     var v = el.type==='checkbox' ? el.checked : el.value;
     if (el.dataset.num) v = +v;
@@ -912,6 +1104,9 @@ document.addEventListener('input', function(e){ if (e.target.id==='tbPin') { tbP
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
   var el = e.target; lastActivity = Date.now();
+  if (el.id==='tbPasteTxt') { tbPaste.text = el.value; if (tbPaste.res) { tbPaste.res = null; var pv = $('tbPreview'); if (pv) pv.remove(); } return; }
+  if (el.id==='tbNotesTxt') { tbNotesDraft = {gm:S.tb.me, text:el.value}; return; }
+  if (el.id==='tbAdminNotesTxt') { tbAdminNotes.text = el.value; return; }
   if (el.dataset.k==='tp.q') {
     S.tp.q = el.value; clearTimeout(qTimer);
     qTimer = setTimeout(function(){ var pos = el.selectionStart; render(); var n=document.querySelector('[data-k="tp.q"]'); if (n){ n.focus(); try{n.setSelectionRange(pos,pos);}catch(x){} } }, 200);
@@ -927,6 +1122,12 @@ document.addEventListener('click', function(e){
   if (el.id==='statusPill') { if (D) { showChecks=!showChecks; renderChecks(); } return; }
   if (el.dataset.sort) { var k=el.dataset.sort; if (S.tp.sort===k) S.tp.dir=-S.tp.dir; else { S.tp.sort=k; S.tp.dir = (k==='gm'||k==='fr')?1:-1; } render(); return; }
   var act = el.dataset.act, side = el.dataset.side;
+  if (act==='tbpaste') { tbPaste.open = !tbPaste.open; render(); return; }
+  if (act==='tbpreview') { tbPreviewRun(); return; }
+  if (act==='tbexample') { tbPaste.text = TB_EXAMPLE; tbPaste.res = null; render(); return; }
+  if (act==='tbpostpaste') { tbPostPaste(); return; }
+  if (act==='tbnotes') { var nt = $('tbNotesTxt'); tbSave({action:'notes', gm:S.tb.me, text: nt ? nt.value : ''}, {okMsg:'Notes saved.', onOk:function(){ tbNotesDraft = null; }}); return; }
+  if (act==='tbadminnotes') { var an = $('tbAdminNotesTxt'); if (tbAdminNotes.gm && an) { tbSave({action:'notes', gm:tbAdminNotes.gm, text:an.value, pin:tbPin}, {okMsg:'Notes saved.', onOk:function(){ tbAdminNotes.text = null; }}); tbPin=''; } return; }
   if (act==='tbview') { S.tb.view = el.dataset.v; render(); return; }
   if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
   if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
@@ -958,6 +1159,7 @@ document.addEventListener('visibilitychange', function(){
 });
 
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Changes stay in this browser.">Demo – sample data</span>';
+loadMe();
 renderTabs();
 showSaved();
 load(false);

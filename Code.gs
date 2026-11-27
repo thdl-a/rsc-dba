@@ -8,7 +8,7 @@
  * URLs (append to the /exec URL):
  *   ?action=season                   public: {season} only (used by Lineups & Tryouts)
  *   ?action=data&key=GAS_SECRET      all data (add &force=1 for the Refresh button)
- *   POST ?key=GAS_SECRET             Trade Board save (JSON body, see savePost_)
+ *   POST ?key=GAS_SECRET             Trade Board save / who may post (JSON body, see savePost_, resolveWho_)
  *   anything else without the key    {error:'unauthorized'}
  *
  * Deploy: Deploy > New deployment > Web app
@@ -34,7 +34,15 @@ const TAB_TIERS = 'Tier Settings';  // A:E  Tier, Teams, Rounds, # of Picks, Ran
 const TAB_GMS   = 'Totals Calc';    // A #, B GM's Tier, C GM ... O Franchise
 const TAB_IMPORT = 'Import';        // B3 (optional) overrides the season label shown in the page header
 const TAB_BLOCK  = 'Trade Board';   // postings: GM, Type, Tier, Round, Pick #, To round, To pick (a tab still named 'Trade Block' also works)
-const BLOCK_RANGE = 'A4:G303';      // posting rows on the Trade Board tab
+const BLOCK_FIRST_ROW = 4;          // first posting row on the Trade Board tab (rows 1-3 are headings)
+const BLOCK_MAX_ROWS = 1000;        // posting rows (the tab grows to fit, see blockRange_)
+const MAX_PASTE = 200;              // most entries in one paste
+const TAB_ROLES = 'Franchise Roles'; // Franchise | Role ID  (Discord role of each franchise; made by setupTabs)
+const TAB_NOTES = 'Trade Notes';     // GM | Notes | Updated by | Updated at  (made automatically)
+const NOTES_MAX = 2000;             // characters per GM
+const AGM_ROLE_ID = '400098106307248129';  // Discord role "Assistant GM" (not a secret)
+// Contracts sheet (the link in Import!B2): tabs used to link a Discord account to a GM
+const TAB_MMS = 'MMS', TAB_CONTRACTS = 'Contracts', TAB_FRANCHISES = 'Franchises';
 const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
 const BLOCK_BY_COL = 8;             // column H: Discord username of whoever posted the row (0 = don't record)
 // Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
@@ -86,6 +94,7 @@ function doPost(e) {
   if (!authorized_(p.key)) return json_(JSON.stringify({ error: 'unauthorized' }));
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (x) {}
+  if (body.action === 'who') return json_(JSON.stringify({ who: resolveWho_(body.discordId, body.roles) }));
   return json_(savePost_(body));
 }
 
@@ -119,42 +128,42 @@ function getSeason_() {
 }
 
 /**
- * Trade Board save. Body:
- *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick, postedBy}
+ * Trade Board writes. Body (the Worker adds discordId, roles and postedBy; never the browser):
+ *   {action:'who'}                          who the signed-in person may post for (see resolveWho_)
+ *   {action:'add'|'del', gm, type:'LTF'|'LTA'|'LTU'|'LTD', tier, round, pick, toRound, toPick}
  *     adds or removes ONE row, so a GM and their helpers never overwrite each other.
- *     postedBy = Discord username added by the Worker; saved in column BLOCK_BY_COL.
  *     pick / toPick = overall pick # ('' = any); toRound '' = same round (LTU / LTD only).
+ *   {action:'paste', gm, entries:[{type,tier,round,pick,toRound,toPick}], notesAdd}
+ *     REPLACES all of that GM's rows with the entries (checked again here) in one write, and
+ *     appends notesAdd to that GM's Notes. No entries = Notes only, the rows are left alone.
+ *   {action:'notes', gm, text, pin?}        replaces the GM's Notes (pin = Admin PIN, for other GMs)
  *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property.
+ * add / del / paste / notes only work for the GM that resolveWho_ finds for that Discord account.
  * Returns fresh data (same JSON as getData) or {postError: '...'}.
  */
 function savePost_(b) {
   const fail = function (msg) { return JSON.stringify({ postError: msg }); };
-  const opt = function (v) { return (v === '' || v == null) ? '' : Number(v); };
   const action = b.action;
   const gm = String(b.gm || '').trim();
-  if (action !== 'add' && action !== 'del' && action !== 'clear') return fail('Unknown action.');
+  if (['add', 'del', 'clear', 'paste', 'notes'].indexOf(action) < 0) return fail('Unknown action.');
 
-  if (action === 'clear') {
-    const cache = CacheService.getScriptCache();
-    const tries = Number(cache.get('pin_fail') || 0);
-    if (tries >= PIN_MAX_TRIES) return fail('Too many wrong PINs. Try again in 10 minutes.');
-    const pin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
-    if (!pin) return fail('Admin PIN is not set up (Script Properties > ADMIN_PIN).');
-    if (String(b.pin || '') !== String(pin)) {
-      cache.put('pin_fail', String(tries + 1), PIN_LOCK_SECONDS);
-      return fail('Wrong PIN.');
-    }
-    cache.remove('pin_fail');
+  let pinOk = false;
+  if (action === 'clear' || (action === 'notes' && b.pin)) {
+    const bad = pinError_(b.pin);
+    if (bad) return fail(bad);
+    pinOk = true;
   }
+  if (action !== 'clear' && !pinOk) {
+    const who = resolveWho_(b.discordId, b.roles);
+    if (!who.canPost) return fail(who.why);
+    if (gm !== who.gm) return fail('You can only post for ' + who.gm + '.');
+  }
+  if (action === 'paste') return pasteTrades_(b, gm, fail);
+  if (action === 'notes') return saveNotes_(b, gm, fail);
 
-  const type = String(b.type || '');
-  const tier = String(b.tier || '').trim();
-  const round = Number(b.round);
-  const pick = opt(b.pick), toRound = opt(b.toRound), toPick = opt(b.toPick);
   if (action !== 'clear') {
-    if (BLOCK_TYPES.indexOf(type) < 0) return fail('Unknown type.');
-    if (!gm || !tier || !round) return fail('GM, tier and round are required.');
-    if ([pick, toRound, toPick].some(function (v) { return v !== '' && !(v >= 1); })) return fail('Invalid number.');
+    if (!gm) return fail('GM, tier and round are required.');
+    if (BLOCK_TYPES.indexOf(String(b.type || '')) < 0) return fail('Unknown type.');
   }
 
   const lock = LockService.getScriptLock();
@@ -162,43 +171,35 @@ function savePost_(b) {
   try {
     const ss = SpreadsheetApp.openById(sheetId_());
     const bSh = blockSheet_(ss);
-    if (!bSh) return fail('Trade Board tab not found.');
-    const rng = bSh.getRange(BLOCK_RANGE);
+    if (!bSh) return fail('Trade Board tab not found (it can be named "Trade Board" or "Trade Block").');
+    const rng = blockRange_(bSh, true);
     const rows = rng.getDisplayValues();
-    const width = Math.max(7, BLOCK_BY_COL);   // clearing a row also clears its Posted by cell
+    const width = rng.getNumColumns();
     const rowAt = function (i) { return bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, width); };
 
     if (action === 'clear') {
       rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
     } else {
-      const want = [gm, type, tier, round, pick, toRound, toPick].map(String);
+      let chk = null;
+      if (action === 'add') {
+        chk = checkEntry_(readPickContext_(ss), gm, b);
+        if (chk.error) return fail(chk.error);
+      }
+      // Removing never re-checks ownership: a pick that was traded away must still be removable.
+      const raw = [gm, b.type, String(b.tier || '').trim(), Number(b.round), toOpt_(b.pick), toOpt_(b.toRound), toOpt_(b.toPick)];
+      const want = (action === 'add' ? chk.row : raw).map(String);
       const same = function (r) {
         return r.every(function (c, j) { return j > 6 || String(c).trim() === want[j]; });
       };
       if (action === 'del') {
         rows.forEach(function (r, i) { if (same(r.slice(0, 7))) rowAt(i).clearContent(); });
-      } else {
-        const pSh = ss.getSheetByName(TAB_PICKS);
-        const p = pSh.getRange(2, 1, Math.max(pSh.getLastRow(), 2) - 1, 8).getDisplayValues();
-        if (!p.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
-        const t = ss.getSheetByName(TAB_TIERS).getRange('A2:C21').getDisplayValues()
-          .filter(function (r) { return r[0].trim() === tier; })[0];
-        if (!t) return fail('Unknown tier: ' + tier);
-        const rounds = Number(t[2]);
-        if (!(round <= rounds) || (toRound !== '' && !(toRound <= rounds))) return fail(tier + ' has ' + rounds + ' rounds.');
-        // Types that give a pick (LTA, LTU, LTD): the GM must own a tradable pick there.
-        if (type !== 'LTF' && !p.some(function (r) {
-          return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim() &&
-            (pick === '' || Number(r[2]) === pick);
-        })) return fail(gm + ' does not own a tradable ' + tier + ' round ' + round + (pick === '' ? '' : ' (' + pick + ')') + ' pick.');
-        if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
-          const free = rows.findIndex(function (r) { return !r.join('').trim(); });
-          if (free < 0) return fail('Trade Board is full (300 rows).');
-          const row = [gm, type, tier, round, pick, toRound, toPick];
-          while (row.length < width) row.push('');
-          if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = String(b.postedBy || '').slice(0, 100);
-          rowAt(free).setValues([row]);
-        }
+      } else if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
+        const free = rows.findIndex(function (r) { return !r.join('').trim(); });
+        if (free < 0) return fail('Trade Board is full (' + rows.length + ' rows).');
+        const row = chk.row.slice();
+        while (row.length < width) row.push('');
+        if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = String(b.postedBy || '').slice(0, 100);
+        rowAt(free).setValues([row]);
       }
     }
     SpreadsheetApp.flush();
@@ -209,6 +210,285 @@ function savePost_(b) {
   return getData(false);
 }
 
+function toOpt_(v) { return (v === '' || v == null) ? '' : Number(v); }
+
+// Wrong Admin PIN counter: 5 tries, then locked for 10 minutes. Returns '' when the PIN is right.
+function pinError_(given) {
+  const cache = CacheService.getScriptCache();
+  const tries = Number(cache.get('pin_fail') || 0);
+  if (tries >= PIN_MAX_TRIES) return 'Too many wrong PINs. Try again in 10 minutes.';
+  const pin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
+  if (!pin) return 'Admin PIN is not set up (Script Properties > ADMIN_PIN).';
+  if (String(given || '') !== String(pin)) {
+    cache.put('pin_fail', String(tries + 1), PIN_LOCK_SECONDS);
+    return 'Wrong PIN.';
+  }
+  cache.remove('pin_fail');
+  return '';
+}
+
+// ---- Trade Board rows ------------------------------------------------------
+
+// The posting rows A4:H1003 (BLOCK_MAX_ROWS rows). grow = add rows / the Posted by column when the
+// tab is smaller; reads never change the sheet and just see what is there.
+function blockRange_(sh, grow) {
+  const needRows = BLOCK_FIRST_ROW - 1 + BLOCK_MAX_ROWS;
+  const needCols = Math.max(7, BLOCK_BY_COL);
+  if (grow) {
+    if (sh.getMaxRows() < needRows) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+    if (sh.getMaxColumns() < needCols) sh.insertColumnsAfter(sh.getMaxColumns(), needCols - sh.getMaxColumns());
+  }
+  const rows = Math.max(1, Math.min(BLOCK_MAX_ROWS, sh.getMaxRows() - BLOCK_FIRST_ROW + 1));
+  return sh.getRange(BLOCK_FIRST_ROW, 1, rows, Math.min(needCols, sh.getMaxColumns()));
+}
+
+// Picks Data and Tier Settings, read once per save and used to check every entry.
+function readPickContext_(ss) {
+  const pSh = ss.getSheetByName(TAB_PICKS);
+  return {
+    picks: pSh.getRange(2, 1, Math.max(pSh.getLastRow(), 2) - 1, 8).getDisplayValues(),
+    tiers: ss.getSheetByName(TAB_TIERS).getRange('A2:C21').getDisplayValues()
+  };
+}
+
+// One entry {type, tier, round, pick, toRound, toPick} for GM gm. Returns {row} or {error}.
+function checkEntry_(ctx, gm, e) {
+  const type = String(e.type || '');
+  const tier = String(e.tier || '').trim();
+  const round = Number(e.round);
+  const pick = toOpt_(e.pick);
+  let toRound = toOpt_(e.toRound);
+  const toPick = toOpt_(e.toPick);
+  if (BLOCK_TYPES.indexOf(type) < 0) return { error: 'Unknown type.' };
+  if (!gm || !tier || !round) return { error: 'GM, tier and round are required.' };
+  if ([pick, toRound, toPick].some(function (v) { return v !== '' && !(v >= 1); })) return { error: 'Invalid number.' };
+  if (!ctx.picks.some(function (r) { return r[5].trim() === gm; })) return { error: 'Unknown GM: ' + gm };
+  const t = ctx.tiers.filter(function (r) { return r[0].trim() === tier; })[0];
+  if (!t) return { error: 'Unknown tier: ' + tier };
+  const rounds = Number(t[2]);
+  if (!(round <= rounds) || (toRound !== '' && !(toRound <= rounds))) return { error: tier + ' has ' + rounds + ' rounds.' };
+  if ((type === 'LTF' || type === 'LTA') && (toRound !== '' || toPick !== '')) return { error: 'Only LTU and LTD can have a destination.' };
+  // Types that give a pick (LTA, LTU, LTD): the GM must own a tradable pick there.
+  if (type !== 'LTF' && !ctx.picks.some(function (r) {
+    return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim() &&
+      (pick === '' || Number(r[2]) === pick);
+  })) return { error: gm + ' does not own a tradable ' + tier + ' round ' + round + (pick === '' ? '' : ' (' + pick + ')') + ' pick.' };
+  if (type === 'LTU' && toRound !== '' && toRound > round) return { error: 'Trading up goes to the same or an earlier round.' };
+  if (type === 'LTD' && toRound !== '' && toRound < round) return { error: 'Trading down goes to the same or a later round.' };
+  if (toRound === round && toPick === '') toRound = '';   // "same round" is stored as blank
+  return { row: [gm, type, tier, round, pick, toRound, toPick] };
+}
+
+// Paste: replace the GM's rows with the checked entries, in one write. Nothing is written if any entry is wrong.
+function pasteTrades_(b, gm, fail) {
+  const entries = Array.isArray(b.entries) ? b.entries : [];
+  const notesAdd = String(b.notesAdd || '').trim();
+  if (entries.length > MAX_PASTE) return fail('Too many lines (the most is ' + MAX_PASTE + ').');
+  if (!entries.length && !notesAdd) return fail('Nothing to post.');
+  const by = String(b.postedBy || '').slice(0, 100);
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
+  try {
+    const ss = SpreadsheetApp.openById(sheetId_());
+    const bSh = blockSheet_(ss);
+    if (!bSh) return fail('Trade Board tab not found (it can be named "Trade Board" or "Trade Block").');
+    const ctx = readPickContext_(ss);
+    const rows = [], seen = {};
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i] && typeof entries[i] === 'object' ? entries[i] : {};
+      const chk = checkEntry_(ctx, gm, e);
+      if (chk.error) return fail('Entry ' + (i + 1) + ': ' + chk.error);
+      const key = chk.row.join('|');
+      if (!seen[key]) { seen[key] = 1; rows.push(chk.row); }
+    }
+    let newNotes = null;
+    if (notesAdd) {
+      const old = readNotes_(ss)[gm] || '';
+      newNotes = old ? old + '\n' + notesAdd : notesAdd;
+      if (newNotes.length > NOTES_MAX) return fail('Your Notes would be over ' + NOTES_MAX + ' characters. Shorten your Notes first.');
+    }
+    if (rows.length) {
+      const rng = blockRange_(bSh, true);
+      const vals = rng.getValues();   // raw values, so numbers stay numbers
+      const width = rng.getNumColumns();
+      const others = vals.filter(function (r) { const g = String(r[0]).trim(); return g && g !== gm; });
+      if (others.length + rows.length > vals.length) {
+        return fail('Trade Board is full (' + vals.length + ' rows; others use ' + others.length + '). Remove some entries first.');
+      }
+      const out = others.concat(rows.map(function (r) {
+        const x = r.slice();
+        while (x.length < width) x.push('');
+        if (BLOCK_BY_COL) x[BLOCK_BY_COL - 1] = by;
+        return x;
+      }));
+      while (out.length < vals.length) out.push(new Array(width).fill(''));
+      rng.setValues(out);
+    }
+    if (newNotes !== null) setNotes_(ss, gm, newNotes, by);
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr');
+  } finally {
+    lock.releaseLock();
+  }
+  return getData(false);
+}
+
+// ---- Notes (one box per GM, tab "Trade Notes": GM | Notes | Updated by | Updated at) ----
+
+function readNotes_(ss) {
+  const sh = ss.getSheetByName(TAB_NOTES);
+  const out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+    const g = r[0].trim();
+    if (g && r[1].trim()) out[g] = r[1];
+  });
+  return out;
+}
+
+function setNotes_(ss, gm, text, by) {
+  let sh = ss.getSheetByName(TAB_NOTES);
+  if (!sh) {
+    sh = ss.insertSheet(TAB_NOTES);
+    sh.getRange(1, 1, 1, 4).setValues([['GM', 'Notes', 'Updated by', 'Updated at']]);
+    sh.setFrozenRows(1);
+  }
+  const last = Math.max(sh.getLastRow(), 1);
+  const names = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues() : [];
+  let row = 0;
+  names.forEach(function (r, i) { if (!row && r[0].trim() === gm) row = i + 2; });
+  if (!row) row = last + 1;
+  // Plain-text cells, so a note that starts with "=" is stored as text and never runs as a formula.
+  sh.getRange(row, 1, 1, 3).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 4).setValues([[gm, text, by, new Date()]]);
+}
+
+function saveNotes_(b, gm, fail) {
+  const text = String(b.text == null ? '' : b.text).trim();
+  if (!gm) return fail('Choose a GM.');
+  if (text.length > NOTES_MAX) return fail('Notes can be up to ' + NOTES_MAX + ' characters (yours is ' + text.length + ').');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return fail('Busy, try again in a moment.');
+  try {
+    const ss = SpreadsheetApp.openById(sheetId_());
+    if (!readPickContext_(ss).picks.some(function (r) { return r[5].trim() === gm; })) return fail('Unknown GM: ' + gm);
+    setNotes_(ss, gm, text, String(b.postedBy || '').slice(0, 100));
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove(CACHE_KEY + '_ptr');
+  } finally {
+    lock.releaseLock();
+  }
+  return getData(false);
+}
+
+// ---- Who may post for which GM -------------------------------------------------
+
+function norm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+/**
+ * {canPost, gm, franchise, how:'gm'|'agm', why}. gm is the name used on the Draft Board.
+ *   GM:  Discord ID -> RSC ID (contracts sheet, MMS tab) -> player name (Contracts tab, else MMS)
+ *        -> franchise (Franchises tab, GM column) -> that franchise's GM on the Draft Board.
+ *   AGM: has the Assistant GM role AND a franchise role listed on the "Franchise Roles" tab.
+ * Everyone else (Admins, Transactions, Numbers ...) can view but not post.
+ * The Discord id and roles come from the Worker, which gets them from Discord at sign-in.
+ */
+function resolveWho_(id, roles) {
+  id = String(id || '').trim();
+  roles = Array.isArray(roles) ? roles.map(String) : [];
+  const out = { canPost: false, gm: '', franchise: '', how: '', why: '' };
+  if (!id) { out.why = 'Could not tell who you are. Sign in again.'; return out; }
+  let gms;
+  try { gms = JSON.parse(getData(false)).gms || []; }
+  catch (e) { out.why = 'The draft board data could not be read right now. Try again in a minute.'; return out; }
+  const gmOf = function (franchise) {
+    const g = gms.filter(function (x) { return norm_(x[3]) === norm_(franchise); })[0];
+    return g ? g[0] : '';
+  };
+  const win = function (gm, franchise, how) { out.canPost = true; out.gm = gm; out.franchise = franchise; out.how = how; out.why = ''; return out; };
+
+  const link = linkFromContracts_(id);
+  if (link.franchise) {
+    let gm = gmOf(link.franchise);
+    if (!gm) { const g = gms.filter(function (x) { return norm_(x[0]) === norm_(link.name); })[0]; gm = g ? g[0] : ''; }
+    if (gm) return win(gm, link.franchise, 'gm');
+    out.why = 'Your franchise "' + link.franchise + '" was not found on the Draft Board.';
+  }
+  if (roles.indexOf(AGM_ROLE_ID) >= 0) {
+    let hits = [];
+    try {
+      hits = readFranchiseRoles_(SpreadsheetApp.openById(sheetId_())).filter(function (r) { return roles.indexOf(r[1]) >= 0; });
+    } catch (e) { /* tab missing: reported below */ }
+    if (hits.length === 1) {
+      const gm = gmOf(hits[0][0]);
+      if (gm) return win(gm, hits[0][0], 'agm');
+      out.why = 'Your franchise role is for "' + hits[0][0] + '", which has no GM on the Draft Board. Ask an Admin to check the Franchise Roles tab.';
+    } else if (hits.length > 1) {
+      out.why = 'You have more than one franchise role (' + hits.map(function (r) { return r[0]; }).join(', ') + '), so we cannot tell which GM you assist.';
+    } else {
+      out.why = 'You have the Assistant GM role but no franchise role was found. Ask an Admin to check the Franchise Roles tab.';
+    }
+    return out;
+  }
+  if (!out.why) {
+    out.why = link.why === 'sheet'
+      ? 'We could not read the contracts sheet right now, so we could not confirm you are a GM. Try again in a minute.'
+      : 'You can view the Trade Board. Only GMs and Assistant GMs can post.';
+  }
+  return out;
+}
+
+function readFranchiseRoles_(ss) {
+  const sh = ss.getSheetByName(TAB_ROLES);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues()
+    .map(function (r) { return [r[0].trim(), r[1].trim()]; })
+    .filter(function (r) { return r[0] && r[1]; });
+}
+
+// The contracts sheet is the link in Import!B2 (changes every season; no Script Property needed).
+function contractsBook_() {
+  const iSh = SpreadsheetApp.openById(sheetId_()).getSheetByName(TAB_IMPORT);
+  const link = iSh ? String(iSh.getRange('B2').getDisplayValue()).trim() : '';
+  if (!link) throw new Error('Import!B2 (the contracts sheet link) is empty.');
+  return /^https?:/i.test(link) ? SpreadsheetApp.openByUrl(link) : SpreadsheetApp.openById(link);
+}
+
+// Discord ID -> {franchise, name} when that account is a GM, else {why}. Cached 10 minutes
+// (2 minutes when not a GM, so a fix in the sheet shows up soon; errors are not cached).
+function linkFromContracts_(id) {
+  const cache = CacheService.getScriptCache(), key = 'who_' + id;
+  const hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) { /* re-read */ } }
+  let out;
+  try { out = readLinkFromContracts_(id); }
+  catch (e) { return { why: 'sheet', detail: String(e && e.message || e) }; }
+  cache.put(key, JSON.stringify(out), out.franchise ? 600 : 120);
+  return out;
+}
+
+function readLinkFromContracts_(id) {
+  const ss = contractsBook_();
+  const rows = function (name, cols) {
+    const s = ss.getSheetByName(name);
+    if (!s) throw new Error('The contracts sheet has no "' + name + '" tab.');
+    return s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, cols).getDisplayValues();
+  };
+  const mms = rows(TAB_MMS, 3).filter(function (r) { return String(r[2]).trim() === id; });
+  if (!mms.length) return { why: 'no-rsc-id' };
+  const names = {};
+  rows(TAB_CONTRACTS, 2).forEach(function (r) { names[String(r[0]).trim()] = String(r[1]).trim(); });
+  const fr = rows(TAB_FRANCHISES, 2).map(function (r) { return [String(r[0]).trim(), norm_(r[1])]; });
+  for (let i = 0; i < mms.length; i++) {
+    const cands = [names[String(mms[i][0]).trim()], String(mms[i][1]).trim()].filter(Boolean);
+    for (let j = 0; j < cands.length; j++) {
+      const f = fr.filter(function (x) { return x[1] === norm_(cands[j]); })[0];
+      if (f && f[0]) return { franchise: f[0], name: cands[j] };
+    }
+  }
+  return { why: 'not-a-gm' };
+}
 
 /**
  * Called from the page. Returns the data as a JSON string.
@@ -349,11 +629,15 @@ function build_() {
   const posts = [];
   try {
     const bSh = blockSheet_(ss);
-    if (bSh) bSh.getRange(BLOCK_RANGE).getDisplayValues().forEach(function (r) {
+    if (bSh) blockRange_(bSh, false).getDisplayValues().forEach(function (r) {
       const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
       if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
     });
   } catch (e) { /* optional; never break the data read */ }
+
+  // Notes per GM (tab "Trade Notes")
+  let notes = {};
+  try { notes = readNotes_(ss); } catch (e) { /* optional */ }
 
   return {
     v: 1,
@@ -364,7 +648,8 @@ function build_() {
     picks: picks,
     colors: TIER_COLORS,
     errorCells: errorCells,
-    posts: posts
+    posts: posts,
+    notes: notes
   };
 }
 
@@ -436,4 +721,83 @@ function testRead() {
   Logger.log('Season: %s', d.season || '(none)');
   Logger.log('Sheet: %s', SpreadsheetApp.openById(sheetId_()).getName());
   Logger.log('Worker key set: %s', PropertiesService.getScriptProperties().getProperty('GAS_SECRET') ? 'yes' : 'NO (add GAS_SECRET in Script Properties)');
+  checkSetup_(d);
+}
+
+// Trade Board setup checks, called by testRead. Each line says what to fix.
+function checkSetup_(d) {
+  const ss = SpreadsheetApp.openById(sheetId_());
+  const bSh = blockSheet_(ss);
+  Logger.log('Trade Board tab: %s', bSh ? bSh.getName() + ' (' + bSh.getMaxRows() + ' rows, ' + bSh.getMaxColumns() + ' columns; grows to ' + (BLOCK_FIRST_ROW - 1 + BLOCK_MAX_ROWS) + ' x ' + BLOCK_BY_COL + ' on the first save or by setupTabs)' : 'NOT FOUND');
+  Logger.log('Trade Notes tab: %s', ss.getSheetByName(TAB_NOTES) ? 'yes' : 'not yet (made automatically, or by setupTabs)');
+  const roles = readFranchiseRoles_(ss);
+  Logger.log('Franchise Roles tab: %s rows', roles.length || 'MISSING OR EMPTY (run setupTabs once)');
+  const frs = {}; d.gms.forEach(function (g) { if (g[3]) frs[norm_(g[3])] = g[3]; });
+  const have = {}; roles.forEach(function (r) { have[norm_(r[0])] = 1; });
+  const noRole = Object.keys(frs).filter(function (k) { return !have[k]; }).map(function (k) { return frs[k]; });
+  const noGm = roles.filter(function (r) { return !frs[norm_(r[0])]; }).map(function (r) { return r[0]; });
+  Logger.log('Franchises on the Draft Board with no role row: %s', noRole.length ? noRole.join(', ') : 'none');
+  Logger.log('Franchise Roles rows not on the Draft Board (renamed?): %s', noGm.length ? noGm.join(', ') : 'none');
+  try {
+    const cs = contractsBook_();
+    const mms = cs.getSheetByName(TAB_MMS);
+    Logger.log('Contracts sheet: %s (MMS rows: %s)', cs.getName(), mms ? mms.getLastRow() - 1 : 'NO MMS TAB');
+    if (mms && mms.getLastRow() > 1) {
+      const ids = mms.getRange(2, 3, mms.getLastRow() - 1, 1).getDisplayValues().map(function (r) { return String(r[0]).trim(); }).filter(Boolean);
+      const good = ids.filter(function (v) { return /^\d{17,19}$/.test(v); }).length;
+      Logger.log('MMS Discord IDs that look right (17-19 digits): %s of %s%s', good, ids.length, good < ids.length ? '  <-- some are damaged (scientific notation?); those people cannot be linked' : '');
+    }
+    const fr = cs.getSheetByName(TAB_FRANCHISES);
+    if (fr && fr.getLastRow() > 1) {
+      const miss = fr.getRange(2, 1, fr.getLastRow() - 1, 1).getDisplayValues().map(function (r) { return r[0].trim(); })
+        .filter(function (f) { return f && !frs[norm_(f)]; });
+      Logger.log('Contracts Franchises not found on the Draft Board: %s', miss.length ? miss.join(', ') : 'none');
+    }
+  } catch (e) {
+    Logger.log('Contracts sheet NOT readable (GMs cannot be linked until it is): %s', e && e.message || e);
+  }
+}
+
+/**
+ * Run ONCE from the editor (safe to run again, it never overwrites). Makes the "Franchise Roles"
+ * tab (the 28 franchise roles as of S27) and "Trade Notes", and grows the Trade Board tab to
+ * 1000 rows with a Posted by column. After a franchise is renamed, edit its name on Franchise
+ * Roles (the Role ID stays).
+ */
+function setupTabs() {
+  const ss = SpreadsheetApp.openById(sheetId_());
+  const seed = [
+    ['Art Club', '400098109432266752'], ['Buggin Out', '400098135382163468'], ['D20', '445712622055325702'],
+    ['Dwarf Haven', '445712465347739648'], ['Fifty-Fifty Pizzeria', '400098132660060160'], ['Inconveniences', '479839341422837788'],
+    ['Mach Velocity', '790833809947623435'], ['Minty Fresh', '408448246386524172'], ['Mythical', '528047617427636244'],
+    ['Pawverse', '567355681514979358'], ['Remove Before Flight', '611421288329773056'], ['Safari', '831005877351219211'],
+    ['Shark Attack', '567358073426018329'], ['Shell Corp', '611215186799624196'], ['The Bear Den', '528459015009599498'],
+    ['The Casino', '400098157071040522'], ['The Cosmos', '408447111403929600'], ['The Elements', '408447950038237204'],
+    ['The Jungle', '400098134677782528'], ["The King's Court", '408445772242354196'], ['The Quad Dynasty', '567353173660926016'],
+    ['The Rising', '400098107246903307'], ['The Romp', '611787904468910090'], ['The Shadows', '400098110073733121'],
+    ['The Shrine', '832096237171245116'], ['The Sovereign', '408447121469997057'], ['Tyrants of the Sea', '526970418406359060'],
+    ['Venom Lab', '408448253408051211']
+  ];
+  let r = ss.getSheetByName(TAB_ROLES);
+  if (!r) {
+    r = ss.insertSheet(TAB_ROLES);
+    r.getRange(1, 1, 1, 2).setValues([['Franchise', 'Role ID']]);
+    r.getRange(2, 2, seed.length, 1).setNumberFormat('@');   // keep the 18-digit ids as text
+    r.getRange(2, 1, seed.length, 2).setValues(seed);
+    r.setFrozenRows(1);
+    r.setColumnWidth(1, 220); r.setColumnWidth(2, 190);
+    Logger.log('Made %s with %s franchises.', TAB_ROLES, seed.length);
+  } else Logger.log('%s already exists, left as is.', TAB_ROLES);
+  if (!ss.getSheetByName(TAB_NOTES)) {
+    const n = ss.insertSheet(TAB_NOTES);
+    n.getRange(1, 1, 1, 4).setValues([['GM', 'Notes', 'Updated by', 'Updated at']]);
+    n.setFrozenRows(1);
+    Logger.log('Made %s.', TAB_NOTES);
+  }
+  const b = blockSheet_(ss);
+  if (b) {
+    blockRange_(b, true);
+    if (BLOCK_BY_COL && !String(b.getRange(3, BLOCK_BY_COL).getDisplayValue()).trim()) b.getRange(3, BLOCK_BY_COL).setValue('Posted by');
+    Logger.log('Trade Board tab is now %s rows x %s columns.', b.getMaxRows(), b.getMaxColumns());
+  }
 }

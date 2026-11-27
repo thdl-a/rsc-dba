@@ -118,7 +118,12 @@ const data = {
   picks,
   colors: COLORS,
   errorCells: 0,
-  posts
+  posts,
+  // Notes per GM (anything that is not a trade line)
+  notes: {
+    [gms[0][0]]: 'Open to player trades too.\nFlexible on rounds for a Challenger 1st.',
+    [gms[3][0]]: 'Looking for futures. Will move a 2nd for a 1st plus a player.'
+  }
 };
 
 writeFileSync(OUT, JSON.stringify(data));

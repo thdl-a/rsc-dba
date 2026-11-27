@@ -194,3 +194,24 @@ Nov 27, 2026
 - Trade Block renamed to Trade Board everywhere users see it (tab label, messages,
   docs). Code.gs finds a sheet tab named 'Trade Board' or, as before, 'Trade Block',
   so the sheet tab can be renamed whenever convenient.
+
+=====================================================================
+Nov 27, 2026 - Trade Board paste, Notes, who can post
+=====================================================================
+- Paste trades: a box with the format and an example. A preview shows how every line was
+  read (type headings LTF/LTA/LTU/LTD, "Tier Round (pick)", "-> round"). Pasting replaces the
+  GM's own entries in one write. A wrong line blocks the paste with its line number.
+  Lines that are not trades can be moved to the GM's Notes.
+- Notes: one box per GM (tab "Trade Notes"), shown on the board. The GM and their Assistant
+  GMs edit their own; an admin can edit any with the Admin PIN.
+- Who can post: a GM for their own franchise (Discord ID -> RSC ID -> name -> franchise via the
+  contracts sheet in Import!B2); an Assistant GM (role + a franchise role on the new
+  "Franchise Roles" tab) for their GM. Other staff can view only. The Worker keeps role ids in
+  the session (people sign in once more after this update) and adds the Discord id and roles to
+  every save; Apps Script checks them again.
+- The Trade Board holds 1000 entries (was 300) and the tab grows by itself. Posted by is now
+  created if the tab has no column H (the live tab had only 7 columns).
+- Run setupTabs once from the Apps Script editor; testRead now checks the new setup.
+- Removing an entry never re-checks ownership, so an entry for a pick that was traded away
+  can still be removed. LTF/LTA reject a destination; LTU must not go to a later round and LTD
+  must not go to an earlier one.
