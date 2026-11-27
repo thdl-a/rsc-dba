@@ -349,13 +349,13 @@ function demoSave(b){
     if (add) {
       var old = notes[b.gm] || '';
       notes[b.gm] = old ? old+'\n'+add : add;
-      if (notes[b.gm].length>2000) return fail('Your Notes would be over 2000 characters. Shorten your Notes first.');
+      if (notes[b.gm].length>300) return fail('Your Notes would be over 300 characters. Shorten your Notes first.');
     }
   } else if (b.action==='notes') {
     if (!b.gm) return fail('Choose a GM.');
     if (b.pin && String(b.pin)!=='demo') return fail('Wrong PIN. In the demo the PIN is "demo".');
     var t = String(b.text==null?'':b.text).trim();
-    if (t.length>2000) return fail('Notes can be up to 2000 characters.');
+    if (t.length>300) return fail('Notes can be up to 300 characters.');
     if (t) notes[b.gm] = t; else delete notes[b.gm];
   } else {
     var row = [String(b.gm), b.type, String(b.tier), +b.round, o(b.pick), o(b.toRound), o(b.toPick)], key = row.join('|');
@@ -580,7 +580,7 @@ function renderTB_(){
   var fit = function(t,r){ return (B.bt==='All'||t===B.bt) && (B.br==='All'||+r===+B.br); };
   var posters = {}; D.posts.forEach(function(x){ posters[x.g]=1; });
   if (B.bt==='All' && B.br==='All') Object.keys(D.notes||{}).forEach(function(g){ posters[g]=1; });
-  var gmsB = (B.owned ? D.gms : D.gms.filter(function(g){return posters[g];})).filter(function(g){ return g!==me && (B.bg==='All'||g===B.bg); });
+  var gmsB = (B.owned ? D.gms : D.gms.filter(function(g){return posters[g];})).filter(function(g){ return (B.bg==='All'||g===B.bg); });
   var myWantKeys = {}, myGiveKeys = {};
   if (me) postsOf(me,['LTF','LTA','LTU','LTD']).filter(validPost).forEach(function(x){
     wants(x).forEach(function(p){ myWantKeys[p.t+'|'+p.p]=1; }); gives(x).forEach(function(p){ myGiveKeys[x.t+'|'+p]=1; }); });
@@ -649,9 +649,14 @@ function loadMe(){
 //   Tier Round [(pick)] [-> [Tier] Round [(pick)]]        e.g.  Master 2nd (29)   Rival 2nd -> 1st
 // Returns {rows:[{n, raw, kind:'entry'|'unread'|'error', e, msg}]}; e = {type, tier, round, pick,
 // toRound, toPick} ('' = not given). Lines it cannot read are 'unread' (the GM can move them to Notes).
+// Short forms GMs use for tiers (only used when the full tier exists).
+var TIER_ALIASES = {prem:'Premier', vet:'Veteran', chally:'Challenger', ammy:'Amateur', tendy:'Contender', prosp:'Prospect'};
 function parseTrades(text, tierNames){
   var rows = [], type = '';
-  var names = (tierNames||[]).slice().sort(function(a,b){ return b.length-a.length; })
+  tierNames = tierNames || [];
+  var aliasKeys = Object.keys(TIER_ALIASES).filter(function(k){ return tierNames.indexOf(TIER_ALIASES[k])>=0; });
+  var canon = function(w){ var l = String(w).toLowerCase(); if (TIER_ALIASES[l] && tierNames.indexOf(TIER_ALIASES[l])>=0) return TIER_ALIASES[l]; return tierNames.filter(function(t){ return t.toLowerCase()===l; })[0] || w; };
+  var names = tierNames.concat(aliasKeys).sort(function(a,b){ return b.length-a.length; })
     .map(function(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
   var TR = '(' + names.join('|') + ')', RD = '(\\d+)(?:st|nd|rd|th)?(?:\\s+round)?', PK = '(?:\\s*\\((\\d+)\\))?';
   var entry = names.length ? new RegExp('^' + TR + '\\s+' + RD + PK + '(?:\\s*->\\s*(?:' + TR + '\\s+)?' + RD + PK + ')?$', 'i') : null;
@@ -665,10 +670,10 @@ function parseTrades(text, tierNames){
     var m = entry && entry.exec(s);
     if (!m) { rows.push({n:n, raw:raw, kind:'unread'}); return; }
     if (!type) { rows.push({n:n, raw:raw, kind:'error', msg:'There is no heading (LTF, LTA, LTU or LTD) above this line.'}); return; }
-    var tier = names.length ? (tierNames.filter(function(t){ return t.toLowerCase()===m[1].toLowerCase(); })[0] || m[1]) : m[1];
+    var tier = canon(m[1]);
     var arrow = m[5] !== undefined;
     if (arrow && (type==='LTF' || type==='LTA')) { rows.push({n:n, raw:raw, kind:'error', msg:'An arrow (->) only works under LTU or LTD.'}); return; }
-    if (m[4] && m[4].toLowerCase() !== tier.toLowerCase()) { rows.push({n:n, raw:raw, kind:'error', msg:'Trading up or down stays within one tier.'}); return; }
+    if (m[4] && canon(m[4]).toLowerCase() !== tier.toLowerCase()) { rows.push({n:n, raw:raw, kind:'error', msg:'Trading up or down stays within one tier.'}); return; }
     rows.push({n:n, raw:raw, kind:'entry', e:{type:type, tier:tier, round:+m[2], pick:m[3]?+m[3]:'', toRound:arrow?+m[5]:'', toPick:m[6]?+m[6]:''}});
   });
   return {rows: rows};
@@ -742,7 +747,7 @@ function renderPaste(me){
   h += '<div class="banner ok" style="margin-top:8px"><b>Paste your trades</b><br>'+
     'Put a heading line (<b>LTF</b> trade for, <b>LTA</b> trade away, <b>LTU</b> trade up, <b>LTD</b> trade down), then one pick per line:'+
     '<pre class="ex">'+esc(TB_EXAMPLE)+'</pre>'+
-    '<div class="note">Edit the example to your own picks. A number in brackets is the pick number, like (29). <b>-&gt;</b> means trade into that round. Tiers are written in full (Challenger, not Chally). '+
+    '<div class="note">Edit the example to your own picks. A number in brackets is the pick number, like (29). <b>-&gt;</b> means trade into that round. Tiers can be written in full or as Prem, Vet, Chally, Ammy, Tendy or Prosp. '+
     'Pasting <b>replaces</b> everything you have posted now. You will see exactly how each line was read before anything is posted, and lines that are not trades (like “Futures”) can go to your Notes.</div></div>'+
     '<textarea id="tbPasteTxt" rows="10" placeholder="LTF:&#10;Rival 2nd">'+esc(P.text)+'</textarea>'+
     '<div class="controls"><button class="primary" data-act="tbpreview">Preview</button> <button data-act="tbexample">Insert the example</button></div>'+
@@ -754,8 +759,8 @@ function notesValue(gm){ return (tbNotesDraft && tbNotesDraft.gm===gm) ? tbNotes
 function renderNotes(me, canEdit){
   var txt = (D.notes||{})[me] || '';
   if (!canEdit) return txt ? '<div style="margin-top:12px"><b>Notes</b><div class="notetext">'+esc(txt)+'</div></div>' : '';
-  return '<div style="margin-top:14px"><b>Notes</b> <span class="note">Anything that is not a trade line: player trades, flexibility, and so on. Everyone with access can read it (up to 2000 characters).</span>'+
-    '<textarea id="tbNotesTxt" rows="4" maxlength="2000">'+esc(notesValue(me))+'</textarea>'+
+  return '<div style="margin-top:14px"><b>Notes</b> <span class="note">Anything that is not a trade line: player trades, flexibility, and so on. Everyone with access can read it, so keep it short (up to 300 characters).</span>'+
+    '<textarea id="tbNotesTxt" rows="4" maxlength="300">'+esc(notesValue(me))+'</textarea>'+
     '<div class="controls"><button data-act="tbnotes"'+(tbBusy?' disabled':'')+'>Save notes</button></div></div>';
 }
 function noteHtml(gm){ var t = (D.notes||{})[gm]; return t ? '<div class="note notetext">'+esc(t)+'</div>' : ''; }
@@ -801,7 +806,7 @@ function tbTestPaste(){
 function adminNotes(){
   var g = tbAdminNotes.gm, val = tbAdminNotes.text!=null ? tbAdminNotes.text : (g ? (D.notes||{})[g] || '' : '');
   return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Choose a GM']].concat(D.gms), g)+'</select></label></div>'+
-    (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="2000">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes (uses the PIN above)</button></div>' : '');
+    (g ? '<textarea id="tbAdminNotesTxt" rows="3" maxlength="300">'+esc(val)+'</textarea><div class="controls"><button data-act="tbadminnotes"'+(tbBusy?' disabled':'')+'>Save notes (uses the PIN above)</button></div>' : '');
 }
 function tbPostPaste(){
   var P = tbPaste, R = P.res, me = S.tb.me;

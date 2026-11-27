@@ -66,7 +66,7 @@ test('a trade line with no heading above it is an error; blank and separator lin
 test('lines it cannot read are reported (not guessed) with their line number', () => {
   const r = parse('LTF:\nRival 2nd\nFutures\nAnything Rival\nChally 3rd');
   assert.deepEqual(r.map((x) => x.kind), ['entry', 'unread', 'unread', 'unread']);
-  assert.deepEqual(r.slice(1).map((x) => [x.n, x.raw]), [[3, 'Futures'], [4, 'Anything Rival'], [5, 'Chally 3rd']]);
+  assert.deepEqual(r.slice(1).map((x) => [x.n, x.raw]), [[3, 'Futures'], [4, 'Anything Rival'], [5, 'Bronze 3rd']]);
 });
 
 test('Windows line endings and extra spaces', () => {
@@ -90,4 +90,14 @@ test('real-world samples: the plain "Tier Round (pick)" lines are read', () => {
   const r = parse(sample);
   assert.ok(r.every((x) => x.kind === 'entry'), JSON.stringify(r.filter((x) => x.kind !== 'entry')));
   assert.equal(r.length, 10);
+});
+
+test('tier short forms: Prem, Vet, Chally, Ammy, Tendy, Prosp read as the full tier (any case)', () => {
+  const e = entries('LTF:\nPrem 2nd\nvet 3rd\nCHALLY 1st\nAmmy 2nd (14)\nTendy 4th\nProsp 5th\nLegend 1st');
+  assert.deepEqual(e.map((x) => x.tier), ['Premier', 'Veteran', 'Challenger', 'Amateur', 'Contender', 'Prospect', 'Legend']);
+  const m = entries('LTD:\nChally 2nd (50) -> Challenger 3rd');
+  assert.equal(m.length, 1); assert.equal(m[0].tier, 'Challenger');
+  const x = parse('LTD:\nPrem 2nd -> Vet 3rd');
+  assert.equal(x[0].kind, 'error');                       // still one tier only
+  assert.equal(parseTrades('LTF:\nChally 1st', ['Rival']).rows[0].kind, 'unread');   // alias only when the tier exists
 });

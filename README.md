@@ -46,13 +46,13 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 - Admins, Transactions, Numbers and other staff can view only, except **Test mode**: people with the Admin role (`ADMIN_ROLE_ID` in `Code.gs`) get a Test mode section under Admin on the Trade Board. It adds or pastes entries for any GM in rounds 7 to 12 (no tier has them, so they never clash with real picks), skips the ownership check and marks the rows `TEST` in Posted by. A real paste keeps a GM's TEST rows and a test paste keeps their real rows. **Remove test entries for a GM** and **Remove ALL test entries** clear only TEST rows.
 The Worker adds the Discord id and roles to every save, so the browser cannot claim to be someone else, and Apps Script checks it again on every write.
 
-**Paste trades.** The **Paste trades** button opens a box with the format and an example. One heading line per type (`LTF`, `LTA`, `LTU`, `LTD`, also `LTTF` and any case), then one pick per line: `Tier Round [(pick)] [-> [Tier] Round [(pick)]]`, for example `Master 2nd (29)` or `Rival 2nd (30) -> 1st`. **Preview** shows how each line was read:
+**Paste trades.** The **Paste trades** button opens a box with the format and an example. One heading line per type (`LTF`, `LTA`, `LTU`, `LTD`, also `LTTF` and any case), then one pick per line (tiers in full or as Prem, Vet, Chally, Ammy, Tendy, Prosp): `Tier Round [(pick)] [-> [Tier] Round [(pick)]]`, for example `Master 2nd (29)` or `Rival 2nd (30) -> 1st`. **Preview** shows how each line was read:
 - Pasting **replaces** all of that GM's current entries in one write. Other GMs' entries are not touched.
 - A line that is not a trade (like `Futures`) is listed as not understood. The GM can tick **Move to my Notes** to keep it there and post the rest.
 - A wrong trade line (a pick the GM does not own, a round the tier does not have, a move in the wrong direction) blocks the whole paste with its line number. Nothing is written until every line is right.
 - Up to 200 entries per paste. The tab holds 1000 entries and grows by itself.
 
-**Notes.** One box per GM, up to 2000 characters, for anything that is not a trade line. The GM and their Assistant GMs edit their own. Everyone sees it on the board under the GM's name. An admin can edit any GM's Notes with the Admin PIN (Admin section). Notes are stored on the **Trade Notes** tab.
+**Notes.** One box per GM, up to 300 characters (so the board stays readable), for anything that is not a trade line. The GM and their Assistant GMs edit their own. Everyone sees it on the board under the GM's name. An admin can edit any GM's Notes with the Admin PIN (Admin section). Notes are stored on the **Trade Notes** tab.
 
 **Setup (once, after pasting `Code.gs`).** Run `setupTabs` in the Apps Script editor. It creates **Franchise Roles** (the 28 franchise roles as of S27), **Trade Notes**, and grows the Trade Board tab to 1000 rows with a **Posted by** column. It never overwrites. Then run `testRead`: it reports the roles tab, the contracts sheet, and any franchise that is missing a role (for example after a rename). The tab can still be called "Trade Block".
 

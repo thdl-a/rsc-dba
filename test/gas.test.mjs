@@ -267,7 +267,7 @@ test('paste: limits (200 entries per paste, 1000 rows on the board)', () => {
 });
 
 // ---- notes -------------------------------------------------------------------------------
-test('notes: a GM saves their own; others are refused; the Admin PIN allows any GM; 2000 characters max', () => {
+test('notes: a GM saves their own; others are refused; the Admin PIN allows any GM; 300 characters max', () => {
   const w = world();
   const out = saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: '  Open to player trades.  ' })));
   assert.equal(out.notes.Alpha, 'Open to player trades.');
@@ -275,7 +275,7 @@ test('notes: a GM saves their own; others are refused; the Admin PIN allows any 
   assert.match(JSON.parse(w.api.savePost_(as('444', { action: 'notes', gm: 'Bravo', text: 'x' }))).postError, /Only GMs/);
   assert.match(JSON.parse(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'x', pin: 'bad' })).postError, /Wrong PIN/);
   assert.equal(saved(w.api.savePost_({ action: 'notes', gm: 'Bravo', text: 'Admin edit', pin: '4321' })).notes.Bravo, 'Admin edit');
-  assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'x'.repeat(2001) }))).postError, /2000 characters/);
+  assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: 'x'.repeat(301) }))).postError, /300 characters/);
   assert.equal(saved(w.api.savePost_(as('111', { action: 'notes', gm: 'Alpha', text: '' }))).notes.Alpha, undefined);   // empty clears
 });
 

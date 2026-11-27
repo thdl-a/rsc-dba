@@ -39,7 +39,7 @@ const BLOCK_MAX_ROWS = 1000;        // posting rows (the tab grows to fit, see b
 const MAX_PASTE = 200;              // most entries in one paste
 const TAB_ROLES = 'Franchise Roles'; // Franchise | Role ID  (Discord role of each franchise; made by setupTabs)
 const TAB_NOTES = 'Trade Notes';     // GM | Notes | Updated by | Updated at  (made automatically)
-const NOTES_MAX = 2000;             // characters per GM
+const NOTES_MAX = 300;             // characters per GM
 const AGM_ROLE_ID = '400098106307248129';  // Discord role "Assistant GM" (not a secret)
 // Contracts sheet (the link in Import!B2): tabs used to link a Discord account to a GM
 const TAB_MMS = 'MMS', TAB_CONTRACTS = 'Contracts', TAB_FRANCHISES = 'Franchises';
