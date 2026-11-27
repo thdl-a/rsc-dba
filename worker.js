@@ -23,7 +23,7 @@ const APP = {
   passParams: ['force'],            // query params forwarded to Apps Script by /api/data
   who: 'Available to RSC Admins, Management, and appropriate staff members (Transactions, Numbers, etc.)',
   deniedNoServer: 'You are not in the RSC Discord server.',
-  deniedNoRole: 'You need the Management role in the RSC server to use the Draft Board Analyzer.'
+  deniedNoRole: 'You need the appropriate elevated role.'
 };
 
 // ---- Constants -------------------------------------------------------------
