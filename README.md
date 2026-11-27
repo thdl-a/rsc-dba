@@ -56,6 +56,10 @@ The Worker adds the Discord id and roles to every save, so the browser cannot cl
 
 **Setup (once, after pasting `Code.gs`).** Run `setupTabs` in the Apps Script editor. It creates **Franchise Roles** (the 28 franchise roles as of S27), **Trade Notes**, and grows the Trade Board tab to 1000 rows with a **Posted by** column. It never overwrites. Then run `testRead`: it reports the roles tab, the contracts sheet, and any franchise that is missing a role (for example after a rename). The tab can still be called "Trade Block".
 
+## Stale posts are removed automatically
+
+A post is the GM's own statement of what they want, so when a pick changes hands (the draft layout updates) the old owner's post for it is removed, about every 15 minutes (from the every-minute `warmCache` trigger, no extra setup). LTA / LTU / LTD go when the GM no longer owns a tradable (non-keeper) pick in that tier and round (and that pick number if the post names one). LTF goes only when it names a pick number the GM now owns; a round-only LTF stays. The new owner does not inherit the post. Never touched: Admin test rows, posts for a tier or GM the picks do not know, Notes. Safeguards: Picks Data is read twice 5 s apart and both reads must match; it skips when the sheet shows errors or is loading, when there are under 90% of the last good run's picks (`PRUNE_PICKS` Script Property), or when it would remove more than half the posts (and more than 10). Run `previewPrune` in the Apps Script editor to see what would go without deleting anything.
+
 ## Trade Check: players
 
 Each side has **+ Add player**: type a name from that GM's own roster (names only; Rostered players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier) and pick the destination team (one of the other GM's teams). The summary line is `<@discord id> to Team`: when a player is picked, the page asks the server (Apps Script action `mentions`) for that one player's Discord id from the `MMS` tab, matched by RSC ID. The field keeps showing the name. If a player has no Discord link the name is used and a note says so. Discord ids are never in the cached board data.

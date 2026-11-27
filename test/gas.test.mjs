@@ -96,6 +96,7 @@ function world(over = {}) {
     getAll: (keys) => { const o = {}; keys.forEach((k) => { if (store.has(k)) o[k] = store.get(k); }); return o; },
     remove: (k) => { store.delete(k); }
   };
+  const hooks = {};
   const ctx = vm.createContext({
     console, Date, JSON, Math, Number, String, Array, Object, Error,
     Logger: { lines: [], log(f, ...a) { this.lines.push(String(f).replace(/%s/g, () => a.shift())); } },
@@ -103,12 +104,12 @@ function world(over = {}) {
       openByUrl: (u) => { if (external[u]) return external[u]; throw new Error('No access to ' + u); }, flush() {} },
     CacheService: { getScriptCache: () => cache },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null) }) },
-    Utilities: { getUuid: () => Math.random().toString(16).slice(2) + '00000000' },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
+    Utilities: { getUuid: () => Math.random().toString(16).slice(2) + '00000000', sleep: () => { if (hooks.sleep) hooks.sleep(); } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) }
   });
-  vm.runInContext(SRC + '\n;globalThis.api = {resolveWho_, savePost_, getData, doPost, setupTabs, testRead, checkSetup_, build_};', ctx);
-  return { api: ctx.api, book, tradeBlock, contractsBook, props, AGM, ctx, cache, store };
+  vm.runInContext(SRC + '\n;globalThis.api = {resolveWho_, savePost_, getData, doPost, setupTabs, testRead, checkSetup_, build_, pruneBoard_, maybePrune_, previewPrune, warmCache};', ctx);
+  return { api: ctx.api, book, tradeBlock, contractsBook, props, AGM, ctx, cache, store, hooks, Logger: ctx.Logger };
 }
 const rows = (w) => w.tradeBlock.cells.slice(3).filter((r) => r.some((v) => v !== undefined && v !== ''));
 const saved = (json) => { const o = JSON.parse(json); assert.ok(!o.postError, o.postError); return o; };
@@ -478,4 +479,115 @@ test('mentions: RSC ids -> Discord ids from the MMS tab, only when asked, junk i
   assert.equal(out({ action: 'mentions', ids: ['RSC1'] }, 'wrong').error, 'unauthorized');
   w.contractsBook.getSheetByName('MMS').cells[1][2] = '1.0001E+17';           // a damaged id is never returned
   assert.deepEqual(out({ action: 'mentions', ids: ['RSC1'] }).mentions, {});
+});
+
+// ---- cleanup of stale Trade Board posts ----------------------------------------------------------
+// Draft Board fixture: Rival picks 1 Alpha, 2 ArcFives, 3 Alpha, 4 Alpha, 5 Alpha (keeper), 6 ArcFives; Master 1 Bravo, 2 Alpha.
+const board = (w, list) => { w.tradeBlock.cells.length = 3; list.forEach((r) => w.tradeBlock.cells.push(r.map(String))); };
+const left = (w) => rows(w).map((r) => r.slice(0, 7).join('|'));
+const prune = (w) => w.api.pruneBoard_(false);
+
+test('cleanup: a post whose pick is no longer owned is removed, owned ones stay, keeper-only counts as not owned', () => {
+  const w = world();
+  board(w, [
+    ['Alpha', 'LTA', 'Rival', 2, '', '', ''],        // owns picks 3 and 4 in round 2: stays
+    ['Alpha', 'LTD', 'Rival', 2, 3, 3, ''],          // owns pick 3: stays
+    ['ArcFives', 'LTA', 'Rival', 2, 4, '', ''],      // pick 4 is Alpha now: removed
+    ['Alpha', 'LTU', 'Rival', 3, '', '', ''],        // only a keeper left in round 3: removed
+    ['Bravo', 'LTA', 'Rival', 1, '', '', ''],        // Bravo has no Rival picks: removed
+    ['Bravo', 'LTA', 'Master', 1, 1, '', '']         // stays
+  ]);
+  const out = prune(w);
+  assert.equal(out.removed.length, 3);
+  assert.deepEqual(left(w), ['Alpha|LTA|Rival|2|||', 'Alpha|LTD|Rival|2|3|3|', 'Bravo|LTA|Master|1|1||']);
+  assert.equal(JSON.parse(w.api.getData(false)).posts.length, 3);      // the board the page reads is updated too
+  assert.equal(w.props.PRUNE_PICKS, '8');
+});
+
+test('cleanup: LTF goes only when it names a pick the GM now owns', () => {
+  const w = world();
+  board(w, [
+    ['ArcFives', 'LTF', 'Rival', 1, 2, '', ''],      // ArcFives owns pick 2: removed
+    ['Bravo', 'LTF', 'Rival', 1, 1, '', ''],         // pick 1 is Alpha: stays
+    ['Alpha', 'LTF', 'Rival', 3, '', '', ''],        // round only: stays
+    ['Alpha', 'LTF', 'Rival', 3, 5, '', '']          // Alpha owns pick 5: removed
+  ]);
+  assert.equal(prune(w).removed.length, 2);
+  assert.deepEqual(left(w), ['Bravo|LTF|Rival|1|1||', 'Alpha|LTF|Rival|3|||']);
+});
+
+test('cleanup: Admin test rows, unknown tiers and unknown GMs are left alone', () => {
+  const w = world();
+  w.api.savePost_({ action: 'add', test: true, gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 7, discordId: '444', roles: [ADMIN] });
+  const testRow = rows(w)[0].slice();
+  assert.match(String(testRow[7]), /^TEST/);
+  w.tradeBlock.cells.push(['Alpha', 'LTA', 'Nope', '1', '', '', ''], ['Ghost', 'LTA', 'Rival', '1', '', '', '']);
+  const before = rows(w).length;
+  assert.equal(before, 3);
+  assert.equal(prune(w).removed.length, 0);
+  assert.equal(rows(w).length, 3);
+});
+
+test('cleanup: a post with bad data (blank round) is never removed', () => {
+  const w = world();
+  board(w, [['Alpha', 'LTA', 'Rival', '', '', '', '']]);
+  assert.equal(prune(w).removed.length, 0);
+});
+
+test('cleanup: skips everything when Picks Data looks wrong (error cell, loading, empty)', () => {
+  const stalePost = ['Bravo', 'LTA', 'Rival', 1, '', '', ''];
+  let w = world(); board(w, [stalePost]);
+  w.book.getSheetByName('Picks Data').cells[2][3] = '#REF!';
+  assert.match(prune(w).aborted, /not readable/); assert.equal(left(w).length, 1);
+  w = world(); board(w, [stalePost]);
+  w.book.getSheetByName('Picks Data').cells[0][0] = 'Loading...';
+  assert.match(prune(w).aborted, /not readable/); assert.equal(left(w).length, 1);
+  w = world(); board(w, [stalePost]);
+  w.book.getSheetByName('Picks Data').cells.length = 1;
+  assert.match(prune(w).aborted, /not readable/); assert.equal(left(w).length, 1);
+});
+
+test('cleanup: skips when the two reads differ, or when there are far fewer picks than the last good run', () => {
+  let w = world(); board(w, [['Bravo', 'LTA', 'Rival', 1, '', '', '']]);
+  w.hooks.sleep = () => { w.book.getSheetByName('Picks Data').cells[1][5] = 'Bravo'; };   // a trade lands between the reads
+  assert.match(prune(w).aborted, /changed between two reads/); assert.equal(left(w).length, 1);
+  w = world(); board(w, [['Bravo', 'LTA', 'Rival', 1, '', '', '']]);
+  w.props.PRUNE_PICKS = '100';
+  assert.match(prune(w).aborted, /only 8 picks/); assert.equal(left(w).length, 1);
+});
+
+test('cleanup: skips when it would remove more than half of the posts (and more than 10)', () => {
+  const w = world();
+  const list = [];
+  for (let i = 0; i < 12; i++) list.push(['Bravo', 'LTA', 'Rival', 1, '', '', '']);   // 12 stale posts
+  list.push(['Alpha', 'LTA', 'Rival', 2, '', '', '']);
+  board(w, list);
+  assert.match(prune(w).aborted, /looks like a sheet problem/); assert.equal(left(w).length, 13);
+  const few = world();
+  board(few, [['Bravo', 'LTA', 'Rival', 1, '', '', ''], ['Bravo', 'LTA', 'Rival', 1, 2, '', '']]);   // 2 of 2 is fine: not more than 10
+  assert.equal(prune(few).removed.length, 2);
+});
+
+test('cleanup: runs at most every 15 minutes, and from warmCache', () => {
+  const w = world();
+  board(w, [['Bravo', 'LTA', 'Rival', 1, '', '', '']]);
+  assert.ok(w.api.maybePrune_());                    // first run
+  assert.equal(left(w).length, 0);
+  board(w, [['Bravo', 'LTA', 'Rival', 1, '', '', '']]);
+  assert.equal(w.api.maybePrune_(), null);           // too soon
+  assert.equal(left(w).length, 1);
+  w.api.warmCache();                                 // still too soon
+  assert.equal(left(w).length, 1);
+  w.props.LAST_PRUNE = String(Date.now() - 16 * 60 * 1000);
+  w.api.warmCache();                                 // 16 minutes later: the trigger does it
+  assert.equal(left(w).length, 0);
+});
+
+test('cleanup: previewPrune logs what would go and deletes nothing', () => {
+  const w = world();
+  board(w, [['Bravo', 'LTA', 'Rival', 1, '', '', '']]);
+  w.api.previewPrune();
+  assert.equal(left(w).length, 1);
+  assert.ok(w.Logger.lines.some((l) => /preview, nothing deleted/.test(l) && /Bravo LTA Rival round 1/.test(l)));
+  assert.equal(w.props.PRUNE_PICKS, undefined);
 });

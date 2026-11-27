@@ -585,6 +585,7 @@ function getData(force) {
  * WARM_AGE seconds old or missing, so visitors almost never wait for a sheet read.
  */
 function warmCache() {
+  try { maybePrune_(); } catch (err) { console.warn('Trade Board cleanup: ' + (err && err.message || err)); }   // stale posts, at most every 15 minutes
   const cache = CacheService.getScriptCache();
   const json = readCache_(cache, CACHE_KEY);
   if (json) {
@@ -610,6 +611,127 @@ function setupWarmTrigger() {
   });
   ScriptApp.newTrigger('warmCache').timeBased().everyMinutes(1).create();
   warmCache();
+}
+
+// ---- Remove stale Trade Board posts ---------------------------------------------------------------
+// A post is the GM's own statement of what they want. When a pick is traded away (the draft layout
+// updates), the old owner's post for it is removed here; the new owner gets no post and posts their own.
+//   LTA / LTU / LTD: removed when the GM no longer owns a tradable (non-keeper) pick in that tier and round
+//                    (and that pick number, if the post names one), the same rule a save uses.
+//   LTF:             removed only when it names a pick number and the GM now owns that pick. Round-only LTF stays.
+// Never touched: Admin test rows, posts for an unknown tier or a GM who owns no picks (rename or glitch),
+// and the Notes. Runs from warmCache at most every PRUNE_EVERY.
+const PRUNE_EVERY = 15 * 60 * 1000;    // ms between runs
+const PRUNE_GAP_MS = 5000;             // the Picks Data is read twice this far apart; both reads must match
+const PRUNE_MIN_SHARE = 0.9;           // abort when there are fewer picks than this share of the last good run
+const PRUNE_MAX_SHARE = 0.5, PRUNE_MAX_FREE = 10;   // abort when more than this share (and more than 10) of the posts would go
+
+function maybePrune_() {
+  const props = PropertiesService.getScriptProperties();
+  const last = Number(props.getProperty('LAST_PRUNE')) || 0;
+  if (Date.now() - last < PRUNE_EVERY) return null;
+  props.setProperty('LAST_PRUNE', String(Date.now()));   // set first: a failing run is not retried every minute
+  return pruneBoard_(false);
+}
+
+/** Run from the editor: logs which Trade Board posts WOULD be removed. Deletes nothing. */
+function previewPrune() { return pruneBoard_(true); }
+
+// Picks Data rows (trimmed) or null when the sheet is loading, shows errors, or is empty.
+function readPicksForPrune_(ss) {
+  const sh = ss.getSheetByName(TAB_PICKS);
+  if (!sh) return null;
+  const head = String(sh.getRange('A1').getDisplayValue());
+  if (head.charAt(0) === '#' || head === 'Loading...' || head === '') return null;
+  const raw = sh.getRange(2, 1, Math.max(sh.getLastRow(), 2) - 1, 8).getDisplayValues();
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    for (let j = 0; j < r.length; j++) if (isErr_(r[j])) return null;
+    if (!String(r[0]).trim()) continue;
+    out.push(r.map(function (c) { return String(c).trim(); }));
+  }
+  return out.length ? out : null;
+}
+
+// Indexes of the stale posts among rows (display values of the posting rows), plus how many real posts there are.
+function stalePosts_(picks, rows) {
+  const stale = [];
+  let real = 0;
+  rows.forEach(function (r, i) {
+    const gm = String(r[0]).trim(), type = String(r[1]).trim(), tier = String(r[2]).trim();
+    if (!gm || BLOCK_TYPES.indexOf(type) < 0) return;
+    if (BLOCK_BY_COL && String(r[BLOCK_BY_COL - 1] || '').trim().indexOf(TEST_TAG) === 0) return;   // Admin test rows
+    real++;
+    const round = Number(r[3]), pick = String(r[4]).trim() === '' ? '' : Number(r[4]);
+    if (!(round >= 1) || (pick !== '' && !(pick >= 1))) return;
+    if (!picks.some(function (p) { return p[0] === tier; }) || !picks.some(function (p) { return p[5] === gm; })) return;   // unknown: leave it
+    let gone;
+    if (type === 'LTF') {
+      gone = pick !== '' && picks.some(function (p) { return p[0] === tier && Number(p[2]) === pick && p[5] === gm; });
+    } else {
+      gone = !picks.some(function (p) {
+        return p[0] === tier && Number(p[1]) === round && p[5] === gm && !p[7] && (pick === '' || Number(p[2]) === pick);
+      });
+    }
+    if (gone) stale.push(i);
+  });
+  return { stale: stale, real: real };
+}
+
+function pruneLabel_(r) {
+  return r[0] + ' ' + r[1] + ' ' + r[2] + ' round ' + r[3] + (String(r[4]).trim() === '' ? '' : ' (' + r[4] + ')') +
+    (String(r[5]).trim() === '' ? '' : ' -> round ' + r[5]) + (String(r[6]).trim() === '' ? '' : ' (' + r[6] + ')');
+}
+
+function pruneBoard_(dry) {
+  const tag = dry ? 'Trade Board cleanup (preview, nothing deleted): ' : 'Trade Board cleanup: ';
+  const stop = function (why) { Logger.log(tag + 'skipped, ' + why + '.'); return { removed: [], aborted: why }; };
+  const ss = SpreadsheetApp.openById(sheetId_());
+  const bSh = blockSheet_(ss);
+  if (!bSh) return stop('no Trade Board tab');
+  const a = readPicksForPrune_(ss);
+  if (!a) return stop('Picks Data is not readable right now (loading, errors or empty)');
+  Utilities.sleep(PRUNE_GAP_MS);
+  const b = readPicksForPrune_(ss);
+  if (!b || JSON.stringify(a) !== JSON.stringify(b)) return stop('Picks Data changed between two reads');
+  const props = PropertiesService.getScriptProperties();
+  const prev = Number(props.getProperty('PRUNE_PICKS')) || 0;
+  if (prev && a.length < prev * PRUNE_MIN_SHARE) return stop('only ' + a.length + ' picks, the last good run had ' + prev);
+
+  const check = function (rows) {
+    const res = stalePosts_(a, rows);
+    if (res.stale.length > PRUNE_MAX_FREE && res.stale.length > res.real * PRUNE_MAX_SHARE) {
+      return { why: res.stale.length + ' of ' + res.real + ' posts would be removed, which looks like a sheet problem' };
+    }
+    return res;
+  };
+  if (dry) {
+    const rng = blockRange_(bSh, false), rows = rng.getDisplayValues(), res = check(rows);
+    if (res.why) return stop(res.why);
+    Logger.log(tag + (res.stale.length ? res.stale.length + ' stale post(s): ' + res.stale.map(function (i) { return pruneLabel_(rows[i]); }).join('; ') : 'no stale posts') + '.');
+    return { removed: res.stale.map(function (i) { return pruneLabel_(rows[i]); }), aborted: '' };
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return stop('the sheet is busy');
+  try {
+    const rng = blockRange_(bSh, false), rows = rng.getDisplayValues(), res = check(rows);   // re-read under the lock
+    if (res.why) return stop(res.why);
+    const width = rng.getNumColumns();
+    const removed = res.stale.map(function (i) {
+      bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, width).clearContent();
+      return pruneLabel_(rows[i]);
+    });
+    props.setProperty('PRUNE_PICKS', String(a.length));
+    if (removed.length) {
+      SpreadsheetApp.flush();
+      refreshBoard_(ss);
+    }
+    Logger.log(tag + (removed.length ? 'removed ' + removed.length + ' stale post(s): ' + removed.join('; ') : 'no stale posts') + '.');
+    return { removed: removed, aborted: '' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ---- Read the sheet -------------------------------------------------------

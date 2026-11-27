@@ -258,6 +258,16 @@ Nov 27, 2026 - Player trades in Trade Check
 - Data: getData() now has "players": [player, GM, team, tier, RSC ID]. Needs the Contracts tab columns A, B, C, D, G, J.
 
 =====================================================================
+Nov 27, 2026 - Stale Trade Board posts are removed automatically
+=====================================================================
+- Every ~15 minutes (inside the every-minute warmCache trigger) posts whose pick the GM no longer owns are removed:
+  LTA/LTU/LTD when no tradable pick matches, LTF only when it names a pick number the GM now owns.
+  The new owner does not inherit the post. Test rows, unknown tier/GM posts and Notes are never touched.
+- Safeguards: two Picks Data reads 5 s apart must match; skip on errors/loading, on a big drop in pick count,
+  or when more than half of the posts (and more than 10) would go. New Script Properties LAST_PRUNE and PRUNE_PICKS (automatic).
+- previewPrune() in the editor logs what would be removed without deleting.
+
+=====================================================================
 Nov 27, 2026 - Trade Check layout and player dropdown
 =====================================================================
 - The player field is now a dropdown: click it to see that GM's whole roster (scrolls), type to narrow it,
