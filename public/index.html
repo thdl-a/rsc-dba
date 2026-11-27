@@ -70,6 +70,7 @@ td.badc{background:var(--badBg);color:var(--bad);font-weight:600}
 .banner{border-radius:6px;padding:8px 12px;margin-bottom:12px;font-size:13px}
 .banner.bad{background:var(--badBg);color:var(--bad)}
 .banner.warn{background:var(--warnBg);color:var(--warn)}
+.banner.bad .errlist{margin:6px 0 2px;padding-left:20px}.banner.bad .errlist li{font-size:17px;font-weight:800;line-height:1.4;margin:6px 0}.banner.bad .errlist code{font-size:16px;font-weight:800}.banner.bad .errhead{font-size:17px;font-weight:800}
 .banner.ok{background:var(--okBg);color:var(--ok)}
 #checks{margin:10px 16px 0}
 #checks ul{margin:4px 0 0 18px;padding:0}
@@ -792,7 +793,7 @@ function pasteResultHtml(me){
   var P = tbPaste, R = P.res; if (!R) return '';
   var cur = postsOf(me,['LTF','LTA','LTU','LTD']).length;
   var h = '<div id="tbPreview" style="margin-top:10px">';
-  if (R.errors.length) h += '<div class="banner bad"><b>Fix these before posting.</b> Nothing is posted until every line is right.<ul>'+
+  if (R.errors.length) h += '<div class="banner bad"><span class="errhead">Fix these before posting.</span> Nothing is posted until every line is right.<ul class="errlist">'+
     R.errors.map(function(x){ return '<li><b>'+(x.n?'Line '+x.n+': <code>'+esc(x.raw)+'</code> — ':'')+esc(x.msg)+'</b></li>'; }).join('')+'</ul></div>';
   if (R.unread.length) h += '<div class="banner warn"><b>'+R.unread.length+' line'+(R.unread.length===1?'':'s')+' not understood:</b><ul>'+
     R.unread.map(function(x){ return '<li>Line '+x.n+': <code>'+esc(x.raw)+'</code></li>'; }).join('')+'</ul>'+
