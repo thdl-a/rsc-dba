@@ -117,7 +117,7 @@ const saved = (json) => { const o = JSON.parse(json); assert.ok(!o.postError, o.
 test('GM: Discord ID -> RSC ID -> name -> franchise -> the Draft Board GM (Contracts name wins over MMS name)', () => {
   const w = world();
   const who = w.api.resolveWho_('111', []);
-  assert.deepEqual(JSON.parse(JSON.stringify(who)), { canPost: true, gm: 'Alpha', franchise: 'Art Club', how: 'gm', why: '' });
+  assert.deepEqual(JSON.parse(JSON.stringify(who)), { canPost: true, gm: 'Alpha', franchise: 'Art Club', how: 'gm', why: '', admin: false });
 });
 
 test('GM whose name differs between the contracts sheet and the Draft Board is linked by franchise', () => {
@@ -353,4 +353,62 @@ test('AGM still works after a franchise rename if the GM is unchanged (backup GM
   assert.match(w.ctx.Logger.lines.join(' | '), /still work through the backup GM name.*Art Club OLD NAME/);
   sh.cells[1] = ['Art Club OLD NAME', 'ROLE_ART', 'Someone Else']; w.store.clear();   // both changed: cannot tell
   assert.equal(w.api.resolveWho_('777', [w.AGM, 'ROLE_ART']).canPost, false);
+});
+
+// ---- Admin test mode ---------------------------------------------------------------------
+const ADMIN = '400096325678530580';
+const adm = (extra = {}) => Object.assign({ discordId: '444', roles: [ADMIN], postedBy: 'admin1', test: true }, extra);
+
+test('test mode: only the Admin role; resolveWho_ reports admin', () => {
+  const w = world();
+  assert.equal(w.api.resolveWho_('444', [ADMIN]).admin, true);
+  assert.equal(w.api.resolveWho_('111', []).admin, false);
+  const e = JSON.parse(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', test: true, type: 'LTF', tier: 'Rival', round: 7 })));
+  assert.match(e.postError, /Admins only/);
+  const e2 = JSON.parse(w.api.savePost_(as('444', { action: 'add', gm: 'Alpha', test: true, type: 'LTF', tier: 'Rival', round: 7 })));
+  assert.match(e2.postError, /Admins only/);
+  assert.equal(rows(w).length, 0);
+});
+
+test('test mode: an Admin adds rounds 7-12 for any GM, no ownership check, marked TEST; real rounds and other rounds are refused', () => {
+  const w = world();
+  saved(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTA', tier: 'Rival', round: 8, pick: 99 })));
+  saved(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTU', tier: 'Rival', round: 9, toRound: 7 })));
+  const r = rows(w);
+  assert.equal(r.length, 2);
+  assert.ok(r.every((x) => x[7] === 'TEST admin1'));
+  const bad = (o) => JSON.parse(w.api.savePost_(adm(Object.assign({ action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival' }, o)))).postError;
+  assert.match(bad({ round: 2 }), /rounds 7 to 12/);
+  assert.match(bad({ round: 13 }), /rounds 7 to 12/);
+  assert.match(bad({ round: 7, type: 'LTD', toRound: 2 }), /rounds 7 to 12/);
+  assert.match(bad({ round: 9, type: 'LTD', toRound: 8 }), /same or a later round/);
+  assert.match(bad({ round: 7, gm: 'Nobody' }), /Unknown GM/);
+});
+
+test('test mode: paste replaces only that GM TEST rows; a real paste keeps TEST rows; cleartest removes only TEST rows', () => {
+  const w = world();
+  saved(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 1 })));
+  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }, { type: 'LTF', tier: 'Rival', round: 8 }] })));
+  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Bravo', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }] })));
+  assert.equal(rows(w).length, 4);
+  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 9 }] })));
+  assert.deepEqual(rows(w).filter((x) => x[0] === 'Alpha').map((x) => x[3]).sort(), [1, 9]);   // real row kept, test rows replaced
+  saved(w.api.savePost_(as('111', { action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 2 }] })));
+  assert.deepEqual(rows(w).filter((x) => x[0] === 'Alpha').map((x) => x[3]).sort(), [2, 9]);   // real replaced, test kept
+  assert.match(JSON.parse(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }], notesAdd: 'x' }))).postError, /no Notes/);
+  // remove: one GM, then all
+  assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'cleartest', gm: 'Alpha' }))).postError, /Admins only/);
+  saved(w.api.savePost_({ action: 'cleartest', gm: 'Alpha', discordId: '444', roles: [ADMIN] }));
+  assert.deepEqual(rows(w).map((x) => x[0] + x[3]).sort(), ['Alpha2', 'Bravo7']);
+  saved(w.api.savePost_({ action: 'cleartest', gm: '', discordId: '444', roles: [ADMIN] }));
+  assert.deepEqual(rows(w).map((x) => x[0] + x[3]), ['Alpha2']);
+});
+
+test('test mode: del removes only a TEST row, and a real del cannot remove a test row', () => {
+  const w = world();
+  saved(w.api.savePost_(adm({ action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
+  saved(w.api.savePost_(as('111', { action: 'del', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
+  assert.equal(rows(w).length, 1);
+  saved(w.api.savePost_(adm({ action: 'del', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
+  assert.equal(rows(w).length, 0);
 });

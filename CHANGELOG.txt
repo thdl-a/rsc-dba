@@ -215,3 +215,6 @@ Nov 27, 2026 - Trade Board paste, Notes, who can post
 - Removing an entry never re-checks ownership, so an entry for a pick that was traded away
   can still be removed. LTF/LTA reject a destination; LTU must not go to a later round and LTD
   must not go to an earlier one.
+
+- Admin Test mode (Admin Discord role only): add or paste entries in rounds 7-12 for any GM, marked
+  TEST in Posted by, with one-click removal of one GM's or all test entries. Real entries are never touched.

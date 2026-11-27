@@ -43,6 +43,9 @@ const NOTES_MAX = 2000;             // characters per GM
 const AGM_ROLE_ID = '400098106307248129';  // Discord role "Assistant GM" (not a secret)
 // Contracts sheet (the link in Import!B2): tabs used to link a Discord account to a GM
 const TAB_MMS = 'MMS', TAB_CONTRACTS = 'Contracts', TAB_FRANCHISES = 'Franchises';
+const ADMIN_ROLE_ID = '400096325678530580';  // Discord role "Admin" (not a secret): may use Test mode
+const TEST_MIN_ROUND = 7, TEST_MAX_ROUND = 12;  // Test mode entries use these rounds (no tier has them, so they never clash with real picks)
+const TEST_TAG = 'TEST';            // Test rows are marked with this at the start of "Posted by"
 const BLOCK_TYPES = ['LTF', 'LTA', 'LTU', 'LTD']; // trade for / away / up / down
 const BLOCK_BY_COL = 8;             // column H: Discord username of whoever posted the row (0 = don't record)
 // Admin PIN for Clear: Apps Script > Project Settings > Script Properties > ADMIN_PIN (never in this file).
@@ -136,6 +139,8 @@ function getSeason_() {
  *   {action:'paste', gm, entries:[{type,tier,round,pick,toRound,toPick}], notesAdd}
  *     REPLACES all of that GM's rows with the entries (checked again here) in one write, and
  *     appends notesAdd to that GM's Notes. No entries = Notes only, the rows are left alone.
+ *   Any of add / del / paste with test:true (Admin role only, any GM): rounds 7-12, no ownership check, rows marked
+ *   TEST in Posted by; they only replace / remove TEST rows. {action:'cleartest', gm ('' = all)} removes TEST rows.
  *   {action:'notes', gm, text, pin?}        replaces the GM's Notes (pin = Admin PIN, for other GMs)
  *   {action:'clear', gm ('' = all GMs), pin}   admin only, needs the ADMIN_PIN script property.
  * add / del / paste / notes only work for the GM that resolveWho_ finds for that Discord account.
@@ -145,7 +150,15 @@ function savePost_(b) {
   const fail = function (msg) { return JSON.stringify({ postError: msg }); };
   const action = b.action;
   const gm = String(b.gm || '').trim();
-  if (['add', 'del', 'clear', 'paste', 'notes'].indexOf(action) < 0) return fail('Unknown action.');
+  if (['add', 'del', 'clear', 'paste', 'notes', 'cleartest'].indexOf(action) < 0) return fail('Unknown action.');
+
+  // Test mode (Admin role only): entries in rounds 7-12 for any GM, marked TEST, no pick-ownership check.
+  const test = action === 'cleartest' || b.test === true;
+  if (test) {
+    if (action === 'notes' || action === 'clear') return fail('Test mode does not apply to Notes or Clear.');
+    if (!resolveWho_(b.discordId, b.roles).admin) return fail('Test mode is for Admins only.');
+    if (action === 'paste' && String(b.notesAdd || '').trim()) return fail('Test mode has no Notes.');
+  }
 
   let pinOk = false;
   if (action === 'clear' || (action === 'notes' && b.pin)) {
@@ -153,15 +166,15 @@ function savePost_(b) {
     if (bad) return fail(bad);
     pinOk = true;
   }
-  if (action !== 'clear' && !pinOk) {
+  if (action !== 'clear' && !pinOk && !test) {
     const who = resolveWho_(b.discordId, b.roles);
     if (!who.canPost) return fail(who.why);
     if (gm !== who.gm) return fail('You can only post for ' + who.gm + '.');
   }
-  if (action === 'paste') return pasteTrades_(b, gm, fail);
+  if (action === 'paste') return pasteTrades_(b, gm, fail, test);
   if (action === 'notes') return saveNotes_(b, gm, fail);
 
-  if (action !== 'clear') {
+  if (action !== 'clear' && action !== 'cleartest') {
     if (!gm) return fail('GM, tier and round are required.');
     if (BLOCK_TYPES.indexOf(String(b.type || '')) < 0) return fail('Unknown type.');
   }
@@ -177,28 +190,31 @@ function savePost_(b) {
     const width = rng.getNumColumns();
     const rowAt = function (i) { return bSh.getRange(rng.getRow() + i, rng.getColumn(), 1, width); };
 
+    const isTest = function (r) { return !!BLOCK_BY_COL && String(r[BLOCK_BY_COL - 1] || '').trim().indexOf(TEST_TAG) === 0; };
     if (action === 'clear') {
       rows.forEach(function (r, i) { if (r[0].trim() && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
+    } else if (action === 'cleartest') {
+      rows.forEach(function (r, i) { if (r[0].trim() && isTest(r) && (!gm || r[0].trim() === gm)) rowAt(i).clearContent(); });
     } else {
       let chk = null;
       if (action === 'add') {
-        chk = checkEntry_(readPickContext_(ss), gm, b);
+        chk = checkEntry_(readPickContext_(ss), gm, b, test);
         if (chk.error) return fail(chk.error);
       }
       // Removing never re-checks ownership: a pick that was traded away must still be removable.
       const raw = [gm, b.type, String(b.tier || '').trim(), Number(b.round), toOpt_(b.pick), toOpt_(b.toRound), toOpt_(b.toPick)];
       const want = (action === 'add' ? chk.row : raw).map(String);
       const same = function (r) {
-        return r.every(function (c, j) { return j > 6 || String(c).trim() === want[j]; });
+        return isTest(r) === test && r.every(function (c, j) { return j > 6 || String(c).trim() === want[j]; });
       };
       if (action === 'del') {
-        rows.forEach(function (r, i) { if (same(r.slice(0, 7))) rowAt(i).clearContent(); });
-      } else if (!rows.some(function (r) { return same(r.slice(0, 7)); })) {
+        rows.forEach(function (r, i) { if (same(r)) rowAt(i).clearContent(); });
+      } else if (!rows.some(function (r) { return same(r); })) {
         const free = rows.findIndex(function (r) { return !r.join('').trim(); });
         if (free < 0) return fail('Trade Board is full (' + rows.length + ' rows).');
         const row = chk.row.slice();
         while (row.length < width) row.push('');
-        if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = String(b.postedBy || '').slice(0, 100);
+        if (BLOCK_BY_COL) row[BLOCK_BY_COL - 1] = (test ? TEST_TAG + ' ' : '') + String(b.postedBy || '').slice(0, 100);
         rowAt(free).setValues([row]);
       }
     }
@@ -252,7 +268,7 @@ function readPickContext_(ss) {
 }
 
 // One entry {type, tier, round, pick, toRound, toPick} for GM gm. Returns {row} or {error}.
-function checkEntry_(ctx, gm, e) {
+function checkEntry_(ctx, gm, e, test) {
   const type = String(e.type || '');
   const tier = String(e.tier || '').trim();
   const round = Number(e.round);
@@ -266,10 +282,13 @@ function checkEntry_(ctx, gm, e) {
   const t = ctx.tiers.filter(function (r) { return r[0].trim() === tier; })[0];
   if (!t) return { error: 'Unknown tier: ' + tier };
   const rounds = Number(t[2]);
-  if (!(round <= rounds) || (toRound !== '' && !(toRound <= rounds))) return { error: tier + ' has ' + rounds + ' rounds.' };
+  const inTest = function (n) { return n >= TEST_MIN_ROUND && n <= TEST_MAX_ROUND && n > rounds; };
+  if (test) {
+    if (!inTest(round) || (toRound !== '' && !inTest(toRound))) return { error: 'Test entries use rounds ' + TEST_MIN_ROUND + ' to ' + TEST_MAX_ROUND + '.' };
+  } else if (!(round <= rounds) || (toRound !== '' && !(toRound <= rounds))) return { error: tier + ' has ' + rounds + ' rounds.' };
   if ((type === 'LTF' || type === 'LTA') && (toRound !== '' || toPick !== '')) return { error: 'Only LTU and LTD can have a destination.' };
   // Types that give a pick (LTA, LTU, LTD): the GM must own a tradable pick there.
-  if (type !== 'LTF' && !ctx.picks.some(function (r) {
+  if (!test && type !== 'LTF' && !ctx.picks.some(function (r) {
     return r[0].trim() === tier && Number(r[1]) === round && r[5].trim() === gm && !r[7].trim() &&
       (pick === '' || Number(r[2]) === pick);
   })) return { error: gm + ' does not own a tradable ' + tier + ' round ' + round + (pick === '' ? '' : ' (' + pick + ')') + ' pick.' };
@@ -280,7 +299,7 @@ function checkEntry_(ctx, gm, e) {
 }
 
 // Paste: replace the GM's rows with the checked entries, in one write. Nothing is written if any entry is wrong.
-function pasteTrades_(b, gm, fail) {
+function pasteTrades_(b, gm, fail, test) {
   const entries = Array.isArray(b.entries) ? b.entries : [];
   const notesAdd = String(b.notesAdd || '').trim();
   if (entries.length > MAX_PASTE) return fail('Too many lines (the most is ' + MAX_PASTE + ').');
@@ -297,7 +316,7 @@ function pasteTrades_(b, gm, fail) {
     const rows = [], seen = {};
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i] && typeof entries[i] === 'object' ? entries[i] : {};
-      const chk = checkEntry_(ctx, gm, e);
+      const chk = checkEntry_(ctx, gm, e, test);
       if (chk.error) return fail('Entry ' + (i + 1) + ': ' + chk.error);
       const key = chk.row.join('|');
       if (!seen[key]) { seen[key] = 1; rows.push(chk.row); }
@@ -312,14 +331,16 @@ function pasteTrades_(b, gm, fail) {
       const rng = blockRange_(bSh, true);
       const vals = rng.getValues();   // raw values, so numbers stay numbers
       const width = rng.getNumColumns();
-      const others = vals.filter(function (r) { const g = String(r[0]).trim(); return g && g !== gm; });
+      const isTest = function (r) { return !!BLOCK_BY_COL && String(r[BLOCK_BY_COL - 1] || '').trim().indexOf(TEST_TAG) === 0; };
+      // Keeps everyone else's rows, and this GM's rows of the other kind (a real paste keeps their test rows, a test paste their real ones).
+      const others = vals.filter(function (r) { const g = String(r[0]).trim(); return g && (g !== gm || isTest(r) !== !!test); });
       if (others.length + rows.length > vals.length) {
         return fail('Trade Board is full (' + vals.length + ' rows; others use ' + others.length + '). Remove some entries first.');
       }
       const out = others.concat(rows.map(function (r) {
         const x = r.slice();
         while (x.length < width) x.push('');
-        if (BLOCK_BY_COL) x[BLOCK_BY_COL - 1] = by;
+        if (BLOCK_BY_COL) x[BLOCK_BY_COL - 1] = (test ? TEST_TAG + ' ' : '') + by;
         return x;
       }));
       while (out.length < vals.length) out.push(new Array(width).fill(''));
@@ -397,7 +418,7 @@ function norm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+
 function resolveWho_(id, roles) {
   id = String(id || '').trim();
   roles = Array.isArray(roles) ? roles.map(String) : [];
-  const out = { canPost: false, gm: '', franchise: '', how: '', why: '' };
+  const out = { canPost: false, gm: '', franchise: '', how: '', why: '', admin: roles.indexOf(ADMIN_ROLE_ID) >= 0 };
   if (!id) { out.why = 'Could not tell who you are. Sign in again.'; return out; }
   let gms;
   try { gms = JSON.parse(getData(false)).gms || []; }
