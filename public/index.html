@@ -863,7 +863,7 @@ function adminTest(){
     (mv ? '<label>To round<select id="tbTestTr">'+opts([['','Same round']].concat(rl),T.tr)+'</select></label>' : '')+
     '<button data-act="tbtestadd"'+(T.gm&&T.t&&T.r&&!tbBusy?'':' disabled')+'>Add test entry</button></div>'+
     '<textarea id="tbTestTxt" rows="4" placeholder="Or paste test lines, like LTF:&#10;Rival 7th&#10;LTD:&#10;Master 8th -> 9th">'+esc(T.text)+'</textarea>'+
-    '<div class="controls"><button data-act="tbtestpaste"'+(T.gm&&!tbBusy?'':' disabled')+'>Post test paste (replaces '+(T.gm?esc(T.gm)+'’s':'the chosen GM’s')+' test entries)</button></div>'+
+    '<div class="controls" style="margin-top:10px"><button data-act="tbtestpaste"'+(T.gm&&!tbBusy?'':' disabled')+'>Post test paste (replaces '+(T.gm?esc(T.gm)+'’s':'the chosen GM’s')+' test entries)</button></div>'+
     (list.length ? '<div>'+list.map(function(x){ return '<div class="prow">'+esc(x.ty+' '+x.t+' '+ord(x.r)+(x.k!==''?' ('+x.k+')':'')+(x.tr!==''||x.tk!==''?' → '+(x.tr!==''?ord(x.tr):'same')+' round'+(x.tk!==''?' ('+x.tk+')':''):''))+
       '<button class="x" data-act="tbtestdel" data-ty="'+x.ty+'" data-t="'+esc(x.t)+'" data-r="'+x.r+'" data-pk="'+x.k+'" data-tr="'+x.tr+'" data-tk="'+x.tk+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button></div>'; }).join('')+'</div>' : (T.gm?'<div class="note">No test entries for '+esc(T.gm)+'.</div>':''))+
     '<div class="controls"><button data-act="tbtestclear"'+(T.gm&&!tbBusy?'':' disabled')+'>Remove test entries for '+(T.gm?esc(T.gm):'the chosen GM')+'</button>'+
