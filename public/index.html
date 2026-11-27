@@ -602,15 +602,15 @@ function renderTB_(){
     '<label>Round<select data-k="tb.br">'+opts([['All','All']].concat(rl),B.br)+'</select></label>'+
     '<label>GM<select data-k="tb.bg">'+opts([['All','All GMs']].concat(D.gms),B.bg)+'</select></label>'+
     '<label class="inline"><input type="checkbox" data-k="tb.owned"'+(B.owned?' checked':'')+'> Also show picks that aren’t listed</label></div>';
-  bd += rows.length ? '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>GM</th><th>Trade away (LTA)</th><th>Trade for (LTF)</th><th>Trade up / down (LTU / LTD)</th>'+(me?'<th>Match</th>':'')+'</tr></thead><tbody>'+
+  bd += rows.length ? '<div class="scroll" style="max-height:70vh"><table><thead><tr><th>GM</th><th>Trade away (LTA)</th><th>Trade for (LTF)</th><th>Trade up (LTU)</th><th>Trade down (LTD)</th><th>Notes</th>'+(me?'<th>Match</th>':'')+'</tr></thead><tbody>'+
     rows.map(function(r){
       var other = me && r.g!==me;
       var cell = function(types){ return r.ps.filter(function(x){ return inList(types,x.ty); }).map(function(x){
         var hit = other && ((x.ty!=='LTF' && hitGive(x.t,gives(x))) || (x.ty!=='LTA' && hitWant(x)));
-        return tag((x.ty==='LTU'||x.ty==='LTD'?x.ty+' ':'')+postText(x), hit?'hit':'', x.t); }).join(''); };
+        return tag(postText(x), hit?'hit':'', x.t); }).join(''); };
       var away = cell(['LTA']) + r.extra.map(function(x){ return tag(fmt(x.t,x.r,x.picks), 'own'+(other&&hitGive(x.t,x.picks)?' hit':''), x.t); }).join('');
       var dash = '<span class="note">—</span>';
-      return '<tr class="'+(r.g===me?'m-me':r.m?'m-'+r.m.cls:'')+'"><td>'+esc(r.g)+noteHtml(r.g)+'</td><td class="tags">'+(away||dash)+'</td><td class="tags">'+(cell(['LTF'])||dash)+'</td><td class="tags">'+(cell(['LTU','LTD'])||dash)+'</td>'+
+      return '<tr class="'+(r.g===me?'m-me':r.m?'m-'+r.m.cls:'')+'"><td>'+esc(r.g)+'</td><td class="tags">'+(away||dash)+'</td><td class="tags">'+(cell(['LTF'])||dash)+'</td><td class="tags">'+(cell(['LTU'])||dash)+'</td><td class="tags">'+(cell(['LTD'])||dash)+'</td><td style="min-width:200px;max-width:340px">'+((D.notes||{})[r.g]?'<div class="notetext">'+esc(D.notes[r.g])+'</div>':dash)+'</td>'+
         (me?'<td>'+(r.g===me?'You':r.m?esc(r.m.label):'')+'</td>':'')+'</tr>';
     }).join('')+'</tbody></table></div>' : '<div class="note">Nothing posted'+(B.bt!=='All'||B.br!=='All'||B.bg!=='All'?' for these filters':'')+' yet.</div>';
 
