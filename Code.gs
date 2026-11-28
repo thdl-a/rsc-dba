@@ -63,8 +63,8 @@ const TIER_COLORS = {
   'Amateur':    '#f3a9a9'
 };
 
-const FRESH_SECONDS  = 180;    // how long visitors share one read of the sheet
-const WARM_AGE       = 110;    // warmCache trigger rebuilds once the cached copy is this old (seconds)
+const FRESH_SECONDS  = 420;    // how long visitors share one read of the sheet (outlives the 5-minute trigger)
+const WARM_AGE       = 240;    // warmCache trigger rebuilds once the cached copy is this old (seconds): every run, unless a Refresh just rebuilt it
 const BACKUP_SECONDS = 21000;  // ~6 h (cache max): last good copy, served if a read fails
 const MIN_FORCE_AGE  = 15;     // Refresh button cannot re-read more often than this (seconds)
 const CACHE_KEY      = 'dba_v1';
@@ -761,8 +761,10 @@ function getData(force) {
 // ---- Keep the cache warm (time-driven trigger) ---------------------------
 
 /**
- * Runs every minute from a trigger. Rebuilds the cached data only when it is
+ * Runs every 5 minutes from a trigger. Rebuilds the cached data when it is
  * WARM_AGE seconds old or missing, so visitors almost never wait for a sheet read.
+ * Every 5 minutes (not every minute) keeps the daily trigger runtime well under the
+ * 90 min/day of a free Google account: a rebuild takes ~5-7 s (measured Nov 28, 2026).
  */
 function warmCache() {
   try { maybePrune_(); } catch (err) { console.warn('Trade Board cleanup: ' + (err && err.message || err)); }   // stale posts, at most every 15 minutes
@@ -784,12 +786,12 @@ function warmCache() {
   }
 }
 
-/** Run once from the editor: creates the every-minute warmCache trigger (replaces any old one). */
+/** Run once from the editor: creates the every-5-minutes warmCache trigger (replaces any old one). */
 function setupWarmTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'warmCache') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('warmCache').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('warmCache').timeBased().everyMinutes(5).create();
   warmCache();
 }
 
@@ -801,7 +803,7 @@ function setupWarmTrigger() {
 //   LTF:             removed only when it names a pick number and the GM now owns that pick. Round-only LTF stays.
 // Never touched: Admin test rows, posts for an unknown tier or a GM who owns no picks (rename or glitch),
 // and the Notes. Runs from warmCache at most every PRUNE_EVERY.
-const PRUNE_EVERY = 15 * 60 * 1000;    // ms between runs
+const PRUNE_EVERY = 14 * 60 * 1000;    // ms between runs (14, so the 5-minute trigger runs it every 15 minutes)
 const PRUNE_GAP_MS = 5000;             // the Picks Data is read twice this far apart; both reads must match
 const PRUNE_MIN_SHARE = 0.9;           // abort when there are fewer picks than this share of the last good run
 const PRUNE_MAX_SHARE = 0.5, PRUNE_MAX_FREE = 10;   // abort when more than this share (and more than 10) of the posts would go
@@ -810,7 +812,7 @@ function maybePrune_() {
   const props = PropertiesService.getScriptProperties();
   const last = Number(props.getProperty('LAST_PRUNE')) || 0;
   if (Date.now() - last < PRUNE_EVERY) return null;
-  props.setProperty('LAST_PRUNE', String(Date.now()));   // set first: a failing run is not retried every minute
+  props.setProperty('LAST_PRUNE', String(Date.now()));   // set first: a failing run is not retried on every trigger run
   return pruneBoard_(false);
 }
 

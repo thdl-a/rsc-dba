@@ -391,3 +391,7 @@ Nov 28, 2026 - Lighter background traffic
 - "● N online" checks in every 2 minutes (was every minute) and counts someone as online for 5 minutes.
 - A page left open with nobody using it for 30 minutes stops checking in and refreshing. Scrolling, moving
   the mouse or typing starts it again straight away.
+- Behind the scenes, the sheet is re-read every 5 minutes instead of about every 2, so the site stays
+  inside Google's daily limit for scheduled work. Changes made directly in the sheet (for example a
+  processed trade) can take up to about 6 minutes to appear; click Refresh to see them at once.
+  Posts saved on the site still show right away.
