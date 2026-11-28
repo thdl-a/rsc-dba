@@ -345,3 +345,10 @@ Nov 27, 2026 - Trade Board opens on your own GM
   is also a GM starts on their own GM.
 - The dropdown now says "Select a GM" (was "Choose your GM") and lists each GM as "Name (Franchise)". The
   Admin tab pickers (Notes, Test mode, Clear) show the franchise too.
+
+=====================================================================
+Nov 27, 2026 - Sign-in lasts 3 days
+=====================================================================
+- A sign-in now lasts 3 days (was 1 day here, 14 days on Lineups). Both apps use the same setting, so a removed
+  Discord role stops working within 3 days. Cookies that outlive the new setting are refused: everyone signs in
+  once more (silent for people who already approved the app).
