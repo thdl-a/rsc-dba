@@ -29,6 +29,8 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 5. Apps Script answers only when the Worker's shared key (`GAS_SECRET`) matches. A direct call to the `/exec` link without the key returns `{"error":"unauthorized"}`. The one public call is `?action=season`, which Lineups & Tryouts uses for its header.
 6. Trade Board saves record the poster's Discord username in column H of the Trade Board tab. **Clear** and editing any GM's Notes need the Admin Discord role (`ADMIN_ROLE_ID` in `Code.gs`), checked on the server; Clear also asks for a second click. The old `ADMIN_PIN` script property is no longer used and can be deleted.
 
+**Security headers.** Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`. Pages also get a strict `Content-Security-Policy`: scripts run only if they carry a nonce that is new for every response (the Worker stamps it on each `<script>`), and the page may connect, load images and submit forms only to this site; no other site may frame it. It is a second lock behind the page's own escaping. Keep new page code inside `<script>` tags: inline `onclick="..."` handlers, `javascript:` links and outside URLs are blocked (a test in `test/worker.test.mjs` checks this). Because the nonce changes, pages are sent with `Cache-Control: no-store`.
+
 **Where secrets live:** `DISCORD_CLIENT_SECRET`, `SESSION_SECRET` and `GAS_SECRET` are Cloudflare Worker secrets. `GAS_SECRET` is also an Apps Script Script Properties. None of them are in this repo. The non-secret settings are in `wrangler.jsonc`.
 
 | Name | Where |

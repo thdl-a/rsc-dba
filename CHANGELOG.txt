@@ -375,3 +375,10 @@ Nov 27, 2026 - Tidier header: account menu, who's online list
 - Refresh now sits next to "Data as of ...", the time it updates.
 - "● 3 online" opens the list of who is online (it used to be a hover tooltip, which phones could not show).
 - On a phone the header fits on one row under the title: "Data as of" is hidden and Refresh is just ↻.
+
+=====================================================================
+Nov 27, 2026 - Security headers
+=====================================================================
+- Added a second lock against harmful code. The site now tells your browser to run only the site's own
+  code, to send data only to this site, and to refuse to be shown inside another website. Nothing looks or
+  works differently.
