@@ -6,6 +6,7 @@
 //   /demo, /demo/*   the same site in demo mode: sample data, no login, no Apps Script calls
 //   /api/data        [login] GET Apps Script ?action=data&key=GAS_SECRET (cached 60 s)
 //   /api/post        [login] POST to Apps Script, adding the key, the Discord id, roles and username (only when APP.allowPost)
+//   /api/online      [login] POST heartbeat; returns who is online (Durable Object PRESENCE; only when APP.presence)
 //   /api/me          [login] who the person may post for (Apps Script action 'who'; only when APP.identity)
 //   everything else  [login] static assets (index.html etc.)
 //
@@ -24,6 +25,7 @@ const APP = {
   allowPost: true,                  // Trade Board saves go through /api/post
   identity: true,                   // keep the member's role ids in the session; Apps Script decides who may post for which GM
   passParams: ['force'],            // query params forwarded to Apps Script by /api/data
+  presence: true,                   // header shows who is online (needs the PRESENCE Durable Object in wrangler.jsonc)
   maintenance: true,                // Admins can switch the site offline from the Admin tab (Apps Script keeps the flag)
   adminRoleId: '400096325678530580', // Discord role "Admin": the only people who still get in during maintenance
   sessionDays: 1,                    // how long a sign-in lasts; roles are read again at the next sign-in
@@ -44,6 +46,7 @@ const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key; never
 const DISCORD_API = 'https://discord.com/api/v10';
 const DISCORD_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const SCOPES = 'identify guilds.members.read';
+const ONLINE_SECONDS = 150;     // a person counts as online this long after their last heartbeat (the page pings every 60 s)
 const MAX_ROLES = 100;          // role ids kept in the session cookie
 
 export default {
@@ -69,6 +72,7 @@ export default {
         if (path === '/api/data') return await apiData(request, env, url, ctx);
         if (path === '/api/season' && env.SEASON_URL) return await apiSeason(env);
         if (path === '/api/post' && APP.allowPost) return await apiPost(request, env, url, user, ctx);
+        if (path === '/api/online' && APP.presence) return await apiOnline(request, env, user);
         if (path === '/api/me' && APP.identity) return await apiMe(request, env, user);
         return json({ error: 'not_found' }, 404);
       }
@@ -312,6 +316,30 @@ async function maintenanceOn(env) {
 }
 
 // Who the signed-in person may post for: {who: {canPost, gm, franchise, how, why}}. Never cached.
+// Heartbeat + list. The Durable Object keeps {discord id: [name, last seen]} in memory only: presence is
+// disposable, and if the object restarts the list refills within a minute as pages ping again.
+async function apiOnline(request, env, user) {
+  if (request.method !== 'POST') return json({ error: 'method' }, 405);
+  if (!env.PRESENCE) return json({ error: 'not_set_up' }, 503);
+  const stub = env.PRESENCE.get(env.PRESENCE.idFromName('all'));
+  const r = await stub.fetch('https://presence/ping', { method: 'POST', body: JSON.stringify({ id: user.id, name: user.u }) });
+  return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+}
+
+export class Presence {
+  constructor(state, env) { this.seen = new Map(); }
+  async fetch(request) {
+    let b = {};
+    try { b = await request.json(); } catch (e) { /* no body: just list */ }
+    const now = Date.now(), cutoff = now - ONLINE_SECONDS * 1000;
+    if (b.id) this.seen.set(String(b.id), { n: String(b.name || 'Unknown').slice(0, 40), t: now });
+    const names = [];
+    for (const [k, v] of this.seen) { if (v.t < cutoff) this.seen.delete(k); else names.push(v.n); }
+    names.sort((a, c) => a.toLowerCase().localeCompare(c.toLowerCase()));
+    return new Response(JSON.stringify({ count: names.length, names: names.slice(0, 100) }), { headers: { 'Content-Type': 'application/json' } });
+  }
+}
+
 async function apiMe(request, env, user) {
   if (request.method !== 'GET') return json({ error: 'method' }, 405);
   if (!env.GAS_URL || !env.GAS_SECRET) return json({ error: 'server', message: 'The data endpoint is not set up (GAS_URL / GAS_SECRET).' }, 503);

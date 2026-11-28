@@ -142,6 +142,8 @@ tr.m-me td{background:#e3eefc}
 :root[data-theme=dark] tr.m-me td{background:#1d2b3d}
 #who{display:inline-flex;gap:8px;align-items:center}
 #who:empty{display:none}
+#online{color:var(--headInk);font-size:13px;cursor:default;white-space:nowrap}
+#online:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#3ba55d;margin-right:6px}
 #who a{color:var(--headInk)}
 .demo-badge{background:var(--accent);color:#111;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
 </style>
@@ -154,6 +156,7 @@ tr.m-me td{background:#e3eefc}
     <span id="updated">–</span>
     <button id="themeBtn" title="Switch between Auto, Light and Dark">Theme: Auto</button>
     <button id="refreshBtn" title="Re-read the sheet">↻ Refresh</button>
+    <span id="online" class="hidden" title=""></span>
     <span id="who"></span>
   </div>
 </header>
@@ -1609,6 +1612,21 @@ document.addEventListener('visibilitychange', function(){
 });
 
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Changes stay in this browser.">Demo – sample data</span>';
+// "Currently online": heartbeat every 60 s while the page is visible; the Worker answers with who pinged lately.
+function pingOnline(){
+  if (DEMO || document.hidden) return;
+  fetch('/api/online', {method:'POST', cache:'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(o){
+    var el = $('online');
+    if (!o || !o.count) { el.classList.add('hidden'); return; }
+    el.textContent = o.count + ' online';
+    el.title = o.names.join('
+');
+    el.classList.remove('hidden');
+  }).catch(function(){});
+}
+pingOnline();
+setInterval(pingOnline, 60000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) pingOnline(); });
 loadMe();
 renderTabs();
 showSaved();
