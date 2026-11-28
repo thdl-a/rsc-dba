@@ -365,3 +365,13 @@ Nov 27, 2026 - Sign out button
 =====================================================================
 - The header now says "Signed in as <your Discord username>" (left of the Theme button), and the "Log out"
   link is a "Sign out" button at the right end, styled like the other header buttons.
+
+=====================================================================
+Nov 27, 2026 - Tidier header: account menu, who's online list
+=====================================================================
+- Your Discord username is now a button at the right end of the header. It opens a small menu with who you
+  are signed in as, the Theme (Auto / Light / Dark, all three shown) and Sign out. Click outside it or press
+  Esc to close it. Sign out is no longer next to Refresh, so it cannot be clicked by mistake.
+- Refresh now sits next to "Data as of ...", the time it updates.
+- "● 3 online" opens the list of who is online (it used to be a hover tooltip, which phones could not show).
+- On a phone the header fits on one row under the title: "Data as of" is hidden and Refresh is just ↻.
