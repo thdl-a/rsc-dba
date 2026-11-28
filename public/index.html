@@ -230,7 +230,8 @@ var tbTest = {gm:'', ty:'LTF', t:'', r:'', tr:'', text:''};   // Admin test mode
 var ME = null;         // who this person may post for (/api/me): {canPost, gm, franchise, how, why}
 var tbPaste = {open:false, text:'', res:null, move:false}, tbNotesDraft = null, tbAdminNotes = {gm:'', text:null};
 var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false;
-var AUTO_MS = 180000;  // auto refresh every 3 min while visible and active
+var AUTO_MS = 60000;   // auto refresh every minute while visible and active (quietly: no 'Loading…' on the button)
+var pendingRender = false, pendingForce = false, quietFails = 0, renderedTab = '', lastInput = 0, pointerDownAt = 0;
 var IDLE_MS = 1800000; // stop auto refresh and the online heartbeat after 30 min with no activity
 var PING_MS = 120000;  // online heartbeat every 2 min (the Worker counts someone online for 5 min)
 
@@ -262,7 +263,8 @@ function timeStr(ms){ var d=new Date(ms); return d.toLocaleTimeString([], {hour:
 
 // ---------- data ----------
 function index(raw){
-  var d = { season: String(raw.season||'').trim(), builtAt: raw.builtAt, stale: !!raw.stale, error: raw.error||'', colors: raw.colors||{}, errorCells: raw.errorCells||0 };
+  var d = { season: String(raw.season||'').trim(), builtAt: raw.builtAt, stale: !!raw.stale, error: raw.error||'', colors: raw.colors||{}, errorCells: raw.errorCells||0,
+            postsAt: +raw.postsAt||0, hiddenPosts: +raw.hiddenPosts||0 };
   d.tiers = raw.tiers.map(function(t){ return {name:t[0], teams:+t[1]||0, rounds:+t[2]||0, picks:+t[3]||0, rank:+t[4]||0}; });
   d.tierNames = d.tiers.map(function(t){return t.name;});
   d.tierBy = {}; d.tiers.forEach(function(t){ d.tierBy[t.name]=t; });
@@ -308,32 +310,65 @@ function index(raw){
   return d;
 }
 
-function load(force){
-  if (loading) return;
+// quiet = the automatic refresh: the button does not change, and a single failed try shows nothing (the next minute
+// tries again; two in a row show the usual "Refresh failed" note). A Refresh click during a quiet refresh runs after it.
+function load(force, quiet){
+  if (loading) { if (force) pendingForce = true; return; }
   loading = true;
-  $('refreshBtn').disabled = true;
-  $('refreshBtn').innerHTML = '↻ <span class="lbl">Loading…</span>';
+  var btn = function(busy){ $('refreshBtn').disabled = busy; $('refreshBtn').innerHTML = busy ? '↻ <span class="lbl">Loading…</span>' : '↻ <span class="lbl">Refresh</span>'; };
+  if (!quiet) btn(true);
+  var after = function(){ if (pendingForce) { pendingForce = false; load(true); } };
   var ok = function(json){
     loading = false; lastLoad = Date.now();
-    $('refreshBtn').disabled = false; $('refreshBtn').innerHTML = '↻ <span class="lbl">Refresh</span>';
+    if (!quiet) btn(false);
     try {
       var raw = JSON.parse(json);
       if (raw && raw.error) throw new Error(raw.message || raw.error);
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers)) throw new Error('The server sent a reply that is not board data (' + (raw && typeof raw === 'object' ? 'fields: ' + Object.keys(raw).slice(0, 6).join(', ') : typeof raw) + '). Press Refresh again.');
+      // Never step back: a copy whose posts were read before the ones on screen (for example a slower copy that
+      // arrives after your own save) is ignored. The next refresh brings the newer one.
+      if (D && raw.postsAt && D.postsAt && raw.postsAt < D.postsAt) {
+        quietFails = 0;
+        if (!quiet && raw.stale) fail(new Error('The sheet could not be read right now' + (raw.error ? ' (' + raw.error + ')' : '')));
+        after(); return;
+      }
       D = index(raw);
-    } catch(e) { fail(e); return; }
+    } catch(e) { if (!quiet || e.auth || ++quietFails >= 2) fail(e); after(); return; }
+    quietFails = 0;
     remember(json);
-    fixState(); renderHeader(); renderTabs(); if (!typingNow()) render();
+    fixState(); renderHeader(); renderTabs();
+    if (typingNow()) pendingRender = true; else render(quiet ? {keepScroll:true} : null);
+    after();
   };
   var bad = function(err){
     loading = false;
-    $('refreshBtn').disabled = false; $('refreshBtn').innerHTML = '↻ <span class="lbl">Refresh</span>';
-    fail(err);
+    if (!quiet) btn(false);
+    if (!quiet || (err && (err.auth || err.maint)) || ++quietFails >= 2) fail(err);
+    after();
   };
   if (DEMO) demoLoad().then(ok, bad);
-  else fetch(API_DATA + (force ? '?force=1' : ''), {cache:'no-store'}).then(apiText).then(ok, bad);
+  else {
+    // The server always answers within about 45 s; this only frees the page if a reply never comes (network lost,
+    // laptop asleep), so Refresh and the automatic refresh keep working.
+    var ctl = (typeof AbortController!=='undefined') ? new AbortController() : null, tm = ctl ? setTimeout(function(){ ctl.abort(); }, 55000) : 0;
+    fetch(API_DATA + (force ? '?force=1' : ''), {cache:'no-store', signal:ctl?ctl.signal:undefined}).then(apiText).then(function(j){ clearTimeout(tm); ok(j); }, function(err){
+      clearTimeout(tm);
+      bad(err && err.name==='AbortError' ? new Error('The server did not answer in time. Press Refresh to try again.') : err);
+    });
+  }
 }
-function typingNow(){ var a = document.activeElement; return !!a && /^tb(PasteTxt|NotesTxt|AdminNotesTxt)$/.test(a.id); }
+// A refresh must not redraw the page under someone who is typing, choosing or clicking: the Paste and Notes boxes
+// while they have focus, any other text box or dropdown on the page while it has focus and was used in the last
+// 20 s, and while a mouse button or finger is down (a redraw between press and release would swallow the click).
+// The redraw then waits (pendingRender) until that ends.
+function typingNow(){
+  if (pointerDownAt && Date.now()-pointerDownAt < 10000) return true;
+  var a = document.activeElement;
+  if (!a || a===document.body) return false;
+  if (/^tb(PasteTxt|NotesTxt|AdminNotesTxt)$/.test(a.id)) return true;
+  var field = a.tagName==='TEXTAREA' || a.tagName==='SELECT' || (a.tagName==='INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|hidden)$/i.test(a.type||''));
+  return field && !!(a.closest && a.closest('#view')) && Date.now()-lastInput < 20000;
+}
 // Reads a reply from /api/*. 401 = the sign-in expired; other errors carry a JSON message.
 function apiText(r){
   return r.text().then(function(t){
@@ -425,7 +460,7 @@ function demoSave(b){
 }
 
 function fail(err){
-  var msg = esc(err && err.message || err);
+  var msg = esc(String(err && err.message || err).replace(/[.\s]+$/, ''));   // the note adds its own period
   if (err && err.auth) {
     var h = '<div class="banner bad">Your sign-in has expired. '+signInLink()+'.</div>';
     if (!D) $('view').innerHTML = h; else { $('checks').className=''; $('checks').innerHTML = h; }
@@ -488,11 +523,16 @@ function tabList(){ return TABS.concat(ME && ME.admin ? [['ad','Admin']] : []); 
 function renderTabs(){
   $('tabs').innerHTML = tabList().map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('');
 }
-function render(){
+// opts.keepScroll (automatic refresh): the scroll boxes on the page (wide tables) keep their scroll position.
+function render(opts){
   if (!D) return;
+  pendingRender = false;
+  var keep = opts && opts.keepScroll && renderedTab===S.tab ? [].map.call($('view').querySelectorAll('.scroll'), function(e){ return [e.scrollLeft, e.scrollTop]; }) : null;
   var f = {tb:renderTB, pf:renderPF, tc:renderTC, gp:renderGP, pbt:renderPBT, tp:renderTP, ad:renderAD}[S.tab] || renderPF;
   $('view').innerHTML = (mt.on && ME && ME.admin && S.tab!=='ad' ? '<div class="banner warn"><b>Maintenance mode is ON.</b> Only Admins can see the site, and saves are paused. Turn it off in the Admin tab.</div>' : '')+f();
   if (S.tab==='pbt') sizePBT();
+  if (keep) { var ns = $('view').querySelectorAll('.scroll'); keep.forEach(function(p, i){ if (ns[i]) { ns[i].scrollLeft = p[0]; ns[i].scrollTop = p[1]; } }); }
+  renderedTab = S.tab;
   persist();
 }
 
@@ -814,7 +854,8 @@ function mtSection(){
   } else if (mt.loaded) h += '<div class="note">No backups yet.</div>';
   h += '<div class="controls" style="margin-top:12px"><button data-act="mtprune"'+(mt.busy?' disabled':'')+'>Run cleanup now</button>'+
     (mt.prune && /sheet problem/.test(mt.prune.aborted||'') ? '<button data-act="mtpruneforce"'+(mt.busy?' disabled':'')+'>Run anyway (skip the safety stop)</button>' : '')+'</div>'+
-    '<div class="note">Removes Trade Board posts for picks the GM no longer owns. It also runs by itself about every 15 minutes, after maintenance, and after a restore.</div>';
+    '<div class="note">Removes Trade Board posts for picks the GM no longer owns. It also runs by itself about every 15 minutes, after maintenance, and after a restore. Until then such posts are already hidden from the site.'+
+      (D && D.hiddenPosts ? ' <b>Hidden right now: '+D.hiddenPosts+' post'+(D.hiddenPosts===1?'':'s')+'.</b>' : '')+'</div>';
   if (mt.prune) h += '<div class="note" id="mtPrune">'+esc(mtPruneText())+'</div>';
   return h;
 }
@@ -1642,19 +1683,30 @@ document.addEventListener('click', function(e){
 
 // auto refresh while the page is visible and someone is using it
 setInterval(function(){
+  if (pendingRender && !typingNow()) render({keepScroll:true});
   if (document.hidden || loading) return;
   if (Date.now()-lastActivity > IDLE_MS) return;
-  if (Date.now()-lastLoad >= AUTO_MS) load(false);
+  if (Date.now()-lastLoad >= AUTO_MS) load(false, true);
 }, 15000);
 document.addEventListener('visibilitychange', function(){
-  if (!document.hidden) { lastActivity = Date.now(); if (Date.now()-lastLoad >= AUTO_MS) load(false); }
+  if (!document.hidden) { lastActivity = Date.now(); if (Date.now()-lastLoad >= AUTO_MS) load(false, true); }
+});
+// a redraw that waited runs as soon as the field loses focus, or right after the click (after its own handler ran)
+function renderPending(){ setTimeout(function(){ if (pendingRender && !typingNow()) render({keepScroll:true}); }, 0); }
+document.addEventListener('focusout', function(){ if (pendingRender) renderPending(); });
+['keydown','input','change','pointerdown'].forEach(function(t){
+  document.addEventListener(t, function(){ lastInput = Date.now(); }, {capture:true, passive:true});
+});
+document.addEventListener('pointerdown', function(){ pointerDownAt = Date.now(); }, {capture:true, passive:true});
+['pointerup','pointercancel'].forEach(function(t){
+  document.addEventListener(t, function(){ setTimeout(function(){ pointerDownAt = 0; if (pendingRender) renderPending(); }, 0); }, {capture:true, passive:true});
 });
 // Reading counts as activity too (scrolling, moving the mouse, typing). Coming back after 30 idle minutes
 // pings and refreshes right away instead of waiting for the next timer.
 function noteActivity(){
   var wasIdle = Date.now()-lastActivity > IDLE_MS;
   lastActivity = Date.now();
-  if (wasIdle && !document.hidden) { pingOnline(); if (!loading && Date.now()-lastLoad >= AUTO_MS) load(false); }
+  if (wasIdle && !document.hidden) { pingOnline(); if (!loading && Date.now()-lastLoad >= AUTO_MS) load(false, true); }
 }
 ['pointerdown','pointermove','keydown','wheel','scroll','touchstart'].forEach(function(t){
   document.addEventListener(t, noteActivity, {capture:true, passive:true});

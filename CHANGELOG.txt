@@ -395,3 +395,21 @@ Nov 28, 2026 - Lighter background traffic
   inside Google's daily limit for scheduled work. Changes made directly in the sheet (for example a
   processed trade) can take up to about 6 minutes to appear; click Refresh to see them at once.
   Posts saved on the site still show right away.
+
+=====================================================================
+Nov 28, 2026 - Faster updates (about 1 minute)
+=====================================================================
+- Changes made in the sheet (for example a processed trade) now show on the site within about a minute,
+  at most about 2 1/2 minutes, while someone has the site open. Behind the scenes the site asks Google to
+  re-read the sheet every minute, but only while someone is online, so it stays inside Google's daily
+  limits. With nobody online it still re-reads every 5 minutes.
+- A post for a pick the GM no longer owns disappears as soon as the trade shows up, instead of at the next
+  cleanup (about every 15 minutes). Nothing is deleted early: the cleanup still removes it from the sheet
+  later. The Admin tab shows how many posts are hidden right now.
+- The page refreshes every minute (was 3) while you are using it, quietly: the Refresh button does not
+  change, and a single missed refresh shows nothing.
+- A refresh never redraws the page while you are typing in a box, choosing in a dropdown or clicking; it
+  waits until you are done. Wide tables keep their scroll position.
+- If Google is slow, the site no longer hangs. You get the latest copy it has within a few seconds (its
+  time is shown), and a request that never gets an answer is given up with a message, after which Refresh
+  works again.

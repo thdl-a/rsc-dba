@@ -17,6 +17,8 @@
     "bindings": [{ "name": "PRESENCE", "class_name": "Presence" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Presence"] }],
+  // Every minute: while someone is online, ask Apps Script to re-read the sheet (worker.js cronWarm; APP.cronWarm: false turns it off).
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "DISCORD_CLIENT_ID": "1575678666242007051",
     "GUILD_ID": "395806681994493964",

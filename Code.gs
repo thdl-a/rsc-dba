@@ -67,6 +67,7 @@ const FRESH_SECONDS  = 420;    // how long visitors share one read of the sheet 
 const WARM_AGE       = 240;    // warmCache trigger rebuilds once the cached copy is this old (seconds): every run, unless a Refresh just rebuilt it
 const BACKUP_SECONDS = 21000;  // ~6 h (cache max): last good copy, served if a read fails
 const MIN_FORCE_AGE  = 15;     // Refresh button cannot re-read more often than this (seconds)
+const CRON_WARM_AGE  = 50;     // ?action=warm (the Worker's cron, every minute while someone is online) re-reads a copy older than this
 const CACHE_KEY      = 'dba_v1';
 const CHUNK_SIZE     = 30000;  // cache values are limited to 100 KB each (room for non-ASCII names)
 
@@ -80,6 +81,7 @@ function doGet(e) {
     if (p.action === 'season') out = JSON.stringify({ season: getSeason_() });   // public
     else if (!authorized_(p.key)) out = JSON.stringify({ error: 'unauthorized' });
     else if (p.action === 'data') out = getData(p.force === '1');
+    else if (p.action === 'warm') out = JSON.stringify(warmNow_());
     else out = JSON.stringify({ ok: true, msg: 'RSC Draft Board data endpoint' });
   } catch (err) {
     out = JSON.stringify({ error: 'server', message: String(err && err.message || err) });
@@ -786,6 +788,36 @@ function warmCache() {
   }
 }
 
+// Called by the Worker's cron every minute, but only while someone has the Trade Hub open (it asks the "who's online"
+// list first). Re-reads the sheet when the cached copy is older than CRON_WARM_AGE, so a trade that lands in
+// Picks Data reaches the site within about a minute. This is a web app call, not a trigger, so it does not use the
+// 90 min/day trigger allowance; the 5-minute warmCache trigger stays as the fallback (and runs the cleanup).
+// Never throws: the answer is a small status object, never the data itself.
+function warmNow_() {
+  const cache = CacheService.getScriptCache();
+  const age = function () {
+    const json = readCache_(cache, CACHE_KEY);
+    if (!json) return -1;
+    try { return Math.max(0, Math.round((Date.now() - JSON.parse(json).builtAt) / 1000)); } catch (e) { return -1; }
+  };
+  let a = age();
+  if (a >= 0 && a < CRON_WARM_AGE) return { ok: true, rebuilt: false, age: a };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok: true, rebuilt: false, busy: true };   // a save or another read is running: next minute
+  try {
+    a = age();   // someone may have re-read it while we waited
+    if (a >= 0 && a < CRON_WARM_AGE) return { ok: true, rebuilt: false, age: a };
+    const fresh = JSON.stringify(build_());
+    writeCache_(cache, CACHE_KEY, fresh, FRESH_SECONDS);
+    writeCache_(cache, CACHE_KEY + '_bak', fresh, BACKUP_SECONDS, 'b');
+    return { ok: true, rebuilt: true };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err).slice(0, 200) };   // visitors keep getting the last good copy
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** Run once from the editor: creates the every-5-minutes warmCache trigger (replaces any old one). */
 function setupWarmTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
@@ -1175,8 +1207,9 @@ function build_() {
   try { players = readPlayers_(gms); } catch (e) { playersError = String(e && e.message || e).slice(0, 200); }   // optional; never break the data read
   if (!playersError && !players.length) playersError = 'No rostered players matched a Draft Board GM.';
 
-  // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same)
-  const posts = readPosts_(ss);
+  // Trade Board postings: [GM, type, tier, round, pick, toRound, toPick] ('' = any / same).
+  // Posts for picks the GM no longer owns are left out at once (see readBoard_); the cleanup removes them later.
+  const board = readBoard_(ss, { picks: picks, errorCells: errorCells });
 
   // Notes per GM (tab "Trade Notes")
   let notes = {};
@@ -1191,7 +1224,9 @@ function build_() {
     picks: picks,
     colors: TIER_COLORS,
     errorCells: errorCells,
-    posts: posts,
+    posts: board.posts,
+    hiddenPosts: board.hidden,
+    postsAt: board.at,
     notes: notes,
     players: players,
     playersError: playersError
@@ -1228,16 +1263,47 @@ function readPlayers_(gms) {
 }
 
 // The Trade Board postings as [gm, type, tier, round, pick, toRound, toPick] rows.
-function readPosts_(ss) {
+function readPosts_(ss) { return readBoard_(ss).posts; }
+
+// {posts, hidden, at}. With pick data ({picks, errorCells}, as in the cached data) the posts the cleanup would remove
+// are left out (hidden = how many): a traded pick's post disappears from the site as soon as Picks Data shows the
+// trade, instead of at the next cleanup. Nothing is deleted here, and nothing is hidden when the picks look wrong
+// (see hideStale_). at = when the posts were read: every new copy of the data has a later one, so the page can
+// ignore an older copy that reaches it late.
+function readBoard_(ss, pickData) {
   const posts = [];
+  let hidden = 0;
   try {
     const bSh = blockSheet_(ss);
-    if (bSh) blockRange_(bSh, false).getDisplayValues().forEach(function (r) {
-      const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
-      if (g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '') posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
-    });
+    if (bSh) {
+      const rows = blockRange_(bSh, false).getDisplayValues();
+      const skip = pickData ? hideStale_(pickData, rows) : {};
+      rows.forEach(function (r, i) {
+        const g = r[0].trim(), ty = r[1].trim(), t = r[2].trim(), rd = num_(r[3]);
+        if (!(g && BLOCK_TYPES.indexOf(ty) >= 0 && t && rd !== '')) return;
+        if (skip[i]) { hidden++; return; }
+        posts.push([g, ty, t, rd, num_(r[4]), num_(r[5]), num_(r[6])]);
+      });
+    }
   } catch (e) { /* optional; never break the data read */ }
-  return posts;
+  return { posts: posts, hidden: hidden, at: Date.now() };
+}
+
+// Row indexes (of the posting rows) to hide: exactly what the cleanup would remove (stalePosts_), under the same
+// safety stops. Hides nothing when Picks Data has error cells, has far fewer picks than the last good cleanup, or when
+// more than half of the posts (and more than 10) would go: then everything shows, as before.
+function hideStale_(pickData, rows) {
+  const out = {};
+  try {
+    const picks = pickData.picks;
+    if (!Array.isArray(picks) || !picks.length || pickData.errorCells) return out;
+    const prev = Number(PropertiesService.getScriptProperties().getProperty('PRUNE_PICKS')) || 0;
+    if (prev && picks.length < prev * PRUNE_MIN_SHARE) return out;
+    const res = stalePosts_(picks, rows);
+    if (res.stale.length > PRUNE_MAX_FREE && res.stale.length > res.real * PRUNE_MAX_SHARE) return out;
+    res.stale.forEach(function (i) { out[i] = true; });
+  } catch (e) { /* when in doubt, show everything */ }
+  return out;
 }
 
 // After a Trade Board save: put the fresh postings and Notes into the cached data instead of
@@ -1249,7 +1315,10 @@ function refreshBoard_(ss) {
     const json = readCache_(cache, CACHE_KEY);
     if (json) {
       const d = JSON.parse(json);
-      d.posts = readPosts_(ss);
+      const board = readBoard_(ss, { picks: d.picks, errorCells: d.errorCells });
+      d.posts = board.posts;
+      d.hiddenPosts = board.hidden;
+      d.postsAt = board.at;
       d.notes = {};
       try { d.notes = readNotes_(ss); } catch (e) { /* optional */ }
       const out = JSON.stringify(d);
