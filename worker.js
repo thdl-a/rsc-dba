@@ -48,7 +48,7 @@ const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key; never
 const DISCORD_API = 'https://discord.com/api/v10';
 const DISCORD_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const SCOPES = 'identify guilds.members.read';
-const ONLINE_SECONDS = 150;     // a person counts as online this long after their last heartbeat (the page pings every 60 s)
+const ONLINE_SECONDS = 300;     // a person counts as online this long after their last heartbeat (the page pings every 2 min)
 const MAX_ROLES = 100;          // role ids kept in the session cookie
 
 export default {

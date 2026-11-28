@@ -15,7 +15,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 - **`public/index.html`**: the whole app (one file). All views and Trade Check run in the browser. It loads data from `/api/data` and saves Trade Board changes to `/api/post`.
 - **`worker.js`**: a Cloudflare Worker with static assets. It handles Discord sign-in, serves the page, proxies data to and from Apps Script and caches it for 60 seconds (**Refresh** bypasses the cache). It also serves `/demo`.
 - **`Code.gs`**: the Apps Script data endpoint. It reads the sheet, caches the data and saves Trade Board posts. It is pasted into script.google.com and not served from here. The sheet ID is not in the code: it is the Script Property `SHEET_ID`.
-- Sheet edits show up without any code change. The page refreshes itself every 2 minutes while in use.
+- Sheet edits show up without any code change. The page refreshes itself every 3 minutes while in use, and stops after 30 minutes with no activity (scrolling, typing or clicking starts it again). "● N online" counts people whose page checked in during the last 5 minutes; an open page checks in every 2 minutes, also only while in use.
 
 ## How auth works
 

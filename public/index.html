@@ -230,8 +230,9 @@ var tbTest = {gm:'', ty:'LTF', t:'', r:'', tr:'', text:''};   // Admin test mode
 var ME = null;         // who this person may post for (/api/me): {canPost, gm, franchise, how, why}
 var tbPaste = {open:false, text:'', res:null, move:false}, tbNotesDraft = null, tbAdminNotes = {gm:'', text:null};
 var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false;
-var AUTO_MS = 120000;  // auto refresh every 2 min while visible and active
-var IDLE_MS = 1800000; // stop auto refresh after 30 min with no activity
+var AUTO_MS = 180000;  // auto refresh every 3 min while visible and active
+var IDLE_MS = 1800000; // stop auto refresh and the online heartbeat after 30 min with no activity
+var PING_MS = 120000;  // online heartbeat every 2 min (the Worker counts someone online for 5 min)
 
 try { var saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); if (saved) merge(S, saved); } catch(e) {}
 function persist(){ try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch(e) {} }
@@ -1648,11 +1649,22 @@ setInterval(function(){
 document.addEventListener('visibilitychange', function(){
   if (!document.hidden) { lastActivity = Date.now(); if (Date.now()-lastLoad >= AUTO_MS) load(false); }
 });
+// Reading counts as activity too (scrolling, moving the mouse, typing). Coming back after 30 idle minutes
+// pings and refreshes right away instead of waiting for the next timer.
+function noteActivity(){
+  var wasIdle = Date.now()-lastActivity > IDLE_MS;
+  lastActivity = Date.now();
+  if (wasIdle && !document.hidden) { pingOnline(); if (!loading && Date.now()-lastLoad >= AUTO_MS) load(false); }
+}
+['pointerdown','pointermove','keydown','wheel','scroll','touchstart'].forEach(function(t){
+  document.addEventListener(t, noteActivity, {capture:true, passive:true});
+});
 
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Changes stay in this browser.">Demo – sample data</span>';
-// "Currently online": heartbeat every 60 s while the page is visible; the Worker answers with who pinged lately.
+// "Currently online": heartbeat every 2 min while the page is visible and in use (not after 30 idle minutes);
+// the Worker answers with who pinged lately.
 function pingOnline(){
-  if (DEMO || document.hidden) return;
+  if (DEMO || document.hidden || Date.now()-lastActivity > IDLE_MS) return;
   fetch('/api/online', {method:'POST', cache:'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(o){
     var wrap = $('onlineWrap');
     if (!o || !o.count) { wrap.hidden = true; return; }
@@ -1663,7 +1675,7 @@ function pingOnline(){
   }).catch(function(){});
 }
 pingOnline();
-setInterval(pingOnline, 60000);
+setInterval(pingOnline, PING_MS);
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) pingOnline(); });
 loadMe();
 renderTabs();

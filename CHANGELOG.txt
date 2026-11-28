@@ -382,3 +382,12 @@ Nov 27, 2026 - Security headers
 - Added a second lock against harmful code. The site now tells your browser to run only the site's own
   code, to send data only to this site, and to refuse to be shown inside another website. Nothing looks or
   works differently.
+
+=====================================================================
+Nov 28, 2026 - Lighter background traffic
+=====================================================================
+- The page refreshes the data every 3 minutes (was 2) while you are using it. Your own saves still show
+  right away.
+- "● N online" checks in every 2 minutes (was every minute) and counts someone as online for 5 minutes.
+- A page left open with nobody using it for 30 minutes stops checking in and refreshing. Scrolling, moving
+  the mouse or typing starts it again straight away.
