@@ -428,8 +428,8 @@ function renderHeader(){
   else if (D.issues.length) { pill.className='pill warn'; pill.textContent=D.issues.length+' data issue'+(D.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
-  $('season').textContent = D.season ? ' - '+D.season : '';
-  document.title = 'RSC Trade Hub' + (D.season ? ' - '+D.season : '');
+  $('season').textContent = D.season ? ' • '+D.season : '';
+  document.title = 'RSC Trade Hub' + (D.season ? ' • '+D.season : '');
   renderChecks();
 }
 function renderChecks(){
