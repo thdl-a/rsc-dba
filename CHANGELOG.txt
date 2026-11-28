@@ -352,3 +352,10 @@ Nov 27, 2026 - Sign-in lasts 3 days
 - A sign-in now lasts 3 days (was 1 day here, 14 days on Lineups). Both apps use the same setting, so a removed
   Discord role stops working within 3 days. Cookies that outlive the new setting are refused: everyone signs in
   once more (silent for people who already approved the app).
+
+=====================================================================
+Nov 27, 2026 - Sign-in security fix
+=====================================================================
+- After signing in, the site only ever sends you back to a page on this site. A crafted sign-in link
+  (with a hidden tab character) could send people to another website after Discord approved the sign-in.
+  Nothing changes for normal use, and nobody has to sign in again.
