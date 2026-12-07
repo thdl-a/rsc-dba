@@ -112,7 +112,7 @@ function world(over = {}) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) }
   });
   vm.runInContext(SRC + '\n;globalThis.api = {resolveWho_, savePost_, getData, doPost, setupTabs, testRead, checkSetup_, build_, pruneBoard_, maybePrune_, previewPrune, warmCache, warmNow_, doGet, readCache_, writeCache_};', ctx);
-  return { api: ctx.api, book, tradeBlock, contractsBook, props, AGM, ctx, cache, store, hooks, Logger: ctx.Logger };
+  return { external, api: ctx.api, book, tradeBlock, contractsBook, props, AGM, ctx, cache, store, hooks, Logger: ctx.Logger };
 }
 const rows = (w) => w.tradeBlock.cells.slice(3).filter((r) => r.some((v) => v !== undefined && v !== ''));
 const saved = (json) => { const o = JSON.parse(json); assert.ok(!o.postError, o.postError); return o; };
@@ -360,62 +360,55 @@ test('AGM still works after a franchise rename if the GM is unchanged (backup GM
   assert.equal(w.api.resolveWho_('777', [w.AGM, 'ROLE_ART']).canPost, false);
 });
 
-// ---- Admin test mode ---------------------------------------------------------------------
+// ---- Admin can manage any GM (demo period; test mode is gone) ----------------------------
 const ADMIN = '400096325678530580';
-const adm = (extra = {}) => Object.assign({ discordId: '444', roles: [ADMIN], postedBy: 'admin1', test: true }, extra);
+const adm = (extra = {}) => Object.assign({ discordId: '444', roles: [ADMIN], postedBy: 'admin1' }, extra);
 
-test('test mode: only the Admin role; resolveWho_ reports admin', () => {
+test('admin: resolveWho_ reports admin and may post for any GM (gm *); others are unchanged', () => {
   const w = world();
-  assert.equal(w.api.resolveWho_('444', [ADMIN]).admin, true);
+  const a = w.api.resolveWho_('444', [ADMIN]);
+  assert.equal(a.admin, true); assert.equal(a.canPost, true); assert.equal(a.gm, '*');
   assert.equal(w.api.resolveWho_('111', []).admin, false);
-  const e = JSON.parse(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', test: true, type: 'LTF', tier: 'Rival', round: 7 })));
-  assert.match(e.postError, /Admins only/);
-  const e2 = JSON.parse(w.api.savePost_(as('444', { action: 'add', gm: 'Alpha', test: true, type: 'LTF', tier: 'Rival', round: 7 })));
-  assert.match(e2.postError, /Admins only/);
-  assert.equal(rows(w).length, 0);
+  assert.equal(w.api.resolveWho_('111', []).gm, 'Alpha');
 });
 
-test('test mode: an Admin adds rounds 7-12 for any GM, no ownership check, marked TEST; real rounds and other rounds are refused', () => {
+test('admin: add / del / paste for any GM; pick ownership is still checked; test mode is gone', () => {
   const w = world();
-  saved(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTA', tier: 'Rival', round: 8, pick: 99 })));
-  saved(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTU', tier: 'Rival', round: 9, toRound: 7 })));
-  const r = rows(w);
-  assert.equal(r.length, 2);
-  assert.ok(r.every((x) => x[7] === 'TEST admin1'));
-  const bad = (o) => JSON.parse(w.api.savePost_(adm(Object.assign({ action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival' }, o)))).postError;
-  assert.match(bad({ round: 2 }), /rounds 7 to 12/);
-  assert.match(bad({ round: 13 }), /rounds 7 to 12/);
-  assert.match(bad({ round: 7, type: 'LTD', toRound: 2 }), /rounds 7 to 12/);
-  assert.match(bad({ round: 9, type: 'LTD', toRound: 8 }), /same or a later round/);
-  assert.match(bad({ round: 7, gm: 'Nobody' }), /Unknown GM/);
-});
-
-test('test mode: paste replaces only that GM TEST rows; a real paste keeps TEST rows; cleartest removes only TEST rows', () => {
-  const w = world();
-  saved(w.api.savePost_(as('111', { action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 1 })));
-  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }, { type: 'LTF', tier: 'Rival', round: 8 }] })));
-  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Bravo', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }] })));
-  assert.equal(rows(w).length, 4);
-  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 9 }] })));
-  assert.deepEqual(rows(w).filter((x) => x[0] === 'Alpha').map((x) => x[3]).sort(), [1, 9]);   // real row kept, test rows replaced
-  saved(w.api.savePost_(as('111', { action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 2 }] })));
-  assert.deepEqual(rows(w).filter((x) => x[0] === 'Alpha').map((x) => x[3]).sort(), [2, 9]);   // real replaced, test kept
-  assert.match(JSON.parse(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 7 }], notesAdd: 'x' }))).postError, /no Notes/);
-  // remove: one GM, then all
-  assert.match(JSON.parse(w.api.savePost_(as('111', { action: 'cleartest', gm: 'Alpha' }))).postError, /Admins only/);
-  saved(w.api.savePost_({ action: 'cleartest', gm: 'Alpha', discordId: '444', roles: [ADMIN] }));
-  assert.deepEqual(rows(w).map((x) => x[0] + x[3]).sort(), ['Alpha2', 'Bravo7']);
-  saved(w.api.savePost_({ action: 'cleartest', gm: '', discordId: '444', roles: [ADMIN] }));
+  saved(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
+  assert.deepEqual(rows(w).map((x) => x[0] + x[3]), ['Bravo1']);
+  assert.equal(rows(w)[0][7], 'admin1');                          // plain Posted by, no TEST tag
+  saved(w.api.savePost_(adm({ action: 'paste', gm: 'Alpha', entries: [{ type: 'LTF', tier: 'Rival', round: 2 }] })));
+  assert.deepEqual(rows(w).map((x) => x[0] + x[3]).sort(), ['Alpha2', 'Bravo1']);
+  saved(w.api.savePost_(adm({ action: 'del', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
   assert.deepEqual(rows(w).map((x) => x[0] + x[3]), ['Alpha2']);
+  assert.match(JSON.parse(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 7 }))).postError, /has \d+ rounds/);   // rounds 7-12 refused
+  assert.match(JSON.parse(w.api.savePost_(adm({ action: 'add', gm: 'Bravo', type: 'LTA', tier: 'Rival', round: 1, pick: 99 }))).postError, /does not own/);
+  assert.match(JSON.parse(w.api.savePost_(adm({ action: 'cleartest', gm: '' }))).postError, /Unknown action/);
+  const e = JSON.parse(w.api.savePost_(as('111', { action: 'add', gm: 'Bravo', type: 'LTF', tier: 'Rival', round: 1 })));
+  assert.match(e.postError, /only post for Alpha/);                // a non-admin still cannot
 });
 
-test('test mode: del removes only a TEST row, and a real del cannot remove a test row', () => {
+test('season sheets: an Admin sets Import!B1 / B2 from a link or ID; bad ids, no access and non-admins are refused', () => {
   const w = world();
-  saved(w.api.savePost_(adm({ action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
-  saved(w.api.savePost_(as('111', { action: 'del', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
-  assert.equal(rows(w).length, 1);
-  saved(w.api.savePost_(adm({ action: 'del', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 7 })));
-  assert.equal(rows(w).length, 0);
+  const ID1 = 'A'.repeat(30), ID2 = 'b-_c'.repeat(8);
+  w.external[ID1] = new (w.book.constructor)('S29 Draft Layout', []);
+  w.external[ID2] = new (w.book.constructor)('Contracts S29', []);
+  const imp = w.book.getSheetByName('Import');
+  const ask = (o, id = '444', roles = [ADMIN]) => JSON.parse(w.api.doPost({ parameter: { key: 'gas-key' }, postData: { contents: JSON.stringify(Object.assign({ discordId: id, roles, postedBy: 'admin1' }, o)) } }).text);
+  const st = ask({ action: 'adminstate' });
+  assert.equal(st.sheets.layout, 'https://drive.example/draft');
+  const ok = ask({ action: 'sheetsset', layout: 'https://docs.google.com/spreadsheets/d/' + ID1 + '/edit#gid=0', contracts: ID2 });
+  assert.ok(!ok.postError, ok.postError);
+  assert.equal(imp.cells[0][1], 'https://docs.google.com/spreadsheets/d/' + ID1 + '/edit');
+  assert.equal(imp.cells[1][1], 'https://docs.google.com/spreadsheets/d/' + ID2 + '/edit');
+  assert.match(ok.sheetsMsg, /S29 Draft Layout/);
+  assert.equal(ok.sheets.contracts, imp.cells[1][1]);
+  ask({ action: 'sheetsset', layout: '' , contracts: '' });                                  // nothing entered: refused, cells kept
+  assert.match(ask({ action: 'sheetsset', layout: '', contracts: '' }).postError, /at least one/);
+  assert.match(ask({ action: 'sheetsset', layout: 'not a sheet' }).postError, /not a Google Sheets/);
+  assert.match(ask({ action: 'sheetsset', layout: 'C'.repeat(30) }).postError, /Cannot open/);
+  assert.equal(imp.cells[0][1], 'https://docs.google.com/spreadsheets/d/' + ID1 + '/edit');  // unchanged by the failures
+  assert.match(ask({ action: 'sheetsset', layout: ID1 }, '111', []).postError, /Admins only/);
 });
 
 test('a save updates the cached data in place (no full rebuild): fresh posts and notes, same builtAt', () => {
@@ -521,7 +514,8 @@ test('cleanup: LTF goes only when it names a pick the GM now owns', () => {
 
 test('cleanup: Admin test rows, unknown tiers and unknown GMs are left alone', () => {
   const w = world();
-  w.api.savePost_({ action: 'add', test: true, gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 7, discordId: '444', roles: [ADMIN] });
+  w.api.savePost_({ action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 1, discordId: '444', roles: [ADMIN] });   // grows the sheet to the Posted by column
+  Object.assign(w.tradeBlock.cells[3], { 1: 'LTA', 3: '7', 7: 'TEST admin1' });   // make it a leftover row from the old Test mode
   const testRow = rows(w)[0].slice();
   assert.match(String(testRow[7]), /^TEST/);
   w.tradeBlock.cells.push(['Alpha', 'LTA', 'Nope', '1', '', '', ''], ['Ghost', 'LTA', 'Rival', '1', '', '', '']);
@@ -1027,7 +1021,8 @@ test('hide: nothing is hidden when Picks Data looks wrong (error cell, far fewer
 
 test('hide: Admin test rows, unknown tiers and unknown GMs always show', () => {
   const w = world();
-  w.api.savePost_({ action: 'add', test: true, gm: 'Alpha', type: 'LTA', tier: 'Rival', round: 7, discordId: '444', roles: [ADMIN] });
+  w.api.savePost_({ action: 'add', gm: 'Alpha', type: 'LTF', tier: 'Rival', round: 1, discordId: '444', roles: [ADMIN] });   // grows the sheet to the Posted by column
+  Object.assign(w.tradeBlock.cells[3], { 1: 'LTA', 3: '7', 7: 'TEST admin1' });   // make it a leftover row from the old Test mode
   w.tradeBlock.cells.push(['Alpha', 'LTA', 'Nope', '1', '', '', ''], ['Ghost', 'LTA', 'Rival', '1', '', '', '']);
   w.cache.remove('dba_v1_ptr');
   const d = JSON.parse(w.api.getData(false));

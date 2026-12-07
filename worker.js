@@ -34,7 +34,7 @@ const APP = {
   maintenance: true,                // Admins can switch the site offline from the Admin tab (Apps Script keeps the flag)
   adminRoleId: '400096325678530580', // Discord role "Admin": the only people who still get in during maintenance
   sessionDays: 3,                    // how long a sign-in lasts; roles are read again at the next sign-in
-  who: 'Available to RSC Admins, Management, and appropriate staff members (Transactions, Numbers, etc.)',
+  who: 'Available to RSC Management, Transaction Committee, and Admins',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: 'You need the appropriate elevated role.',
   maxPostBytes: 40000,              // a paste of up to 200 lines plus Notes

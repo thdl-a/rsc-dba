@@ -226,7 +226,6 @@ var S = {
   tp:{sort:'gm',dir:1,tier:'All',q:''}
 };
 var D = null;          // indexed data
-var tbTest = {gm:'', ty:'LTF', t:'', r:'', tr:'', text:''};   // Admin test mode form
 var ME = null;         // who this person may post for (/api/me): {canPost, gm, franchise, how, why}
 var tbPaste = {open:false, text:'', res:null, move:false}, tbNotesDraft = null, tbAdminNotes = {gm:'', text:null};
 var lastLoad = 0, lastActivity = Date.now(), loading = false, showChecks = false;
@@ -412,18 +411,7 @@ function demoSave(b){
   if (!demoRaw) return fail('Demo data is not loaded yet.');
   var o = function(v){ return (v===''||v==null) ? '' : +v; };
   var posts = demoRaw.posts.slice(), notes = Object.assign({}, demoRaw.notes || {});
-  if (b.test || b.action==='cleartest') {
-    var isT = function(r){ return r[3]>=7; };
-    if (b.action==='cleartest') posts = posts.filter(function(r){ return !(isT(r) && (!b.gm || String(r[0])===String(b.gm))); });
-    else if (b.action==='paste') {
-      posts = posts.filter(function(r){ return !(isT(r) && String(r[0])===String(b.gm)); });
-      (b.entries||[]).forEach(function(e){ var row=[String(b.gm), e.type, String(e.tier), +e.round, o(e.pick), o(e.toRound), o(e.toPick)]; if (!posts.some(function(r){ return r.join('|')===row.join('|'); })) posts.push(row); });
-    } else {
-      var trow = [String(b.gm), b.type, String(b.tier), +b.round, o(b.pick), o(b.toRound), o(b.toPick)], tk = trow.join('|');
-      if (b.action==='add') { if (!posts.some(function(r){ return r.join('|')===tk; })) posts.push(trow); }
-      else posts = posts.filter(function(r){ return !(isT(r) && r.join('|')===tk); });
-    }
-  } else if (b.action==='clear') {
+  if (b.action==='clear') {
     posts = posts.filter(function(r){ return b.gm && String(r[0])!==String(b.gm); });
     if (b.gm) delete notes[b.gm]; else notes = {};
   } else if (b.action==='paste') {
@@ -723,12 +711,12 @@ function renderTB_(){
 
 
 // ---------- Admin tab (Admin role only) ----------
-// Trade Board tools (clear, edit anyone's Notes, test mode) and the manually added Assistant GMs.
+// Trade Board tools (clear, edit anyone's Notes) and the manually added Assistant GMs.
 function adminTools(){
   return '<div data-admin="1"><div class="controls">'+
     '<label>Clear<select data-k="tb.clr">'+opts([['','All GMs']].concat(gmOpts()), S.tb.clr)+'</select></label>'+
     '<button data-act="tbclear"'+(tbBusy?' disabled':'')+'>'+(tbArm?'Click again to confirm':'Clear '+(S.tb.clr?esc(S.tb.clr)+'’s list and notes':'everyone’s lists and notes'))+'</button>'+'</div>'+
-    (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+adminTest()+'</div>';
+    (tbMsg?'<div class="note">'+esc(tbMsg)+'</div>':'')+adminNotes()+'</div>';
 }
 // Manual Assistant GMs: a Discord ID + franchise. At most 2 per franchise (the server enforces it).
 var agmState = {list:null, busy:false, loading:false, msg:'', id:'', fr:'', delArm:''};
@@ -784,14 +772,15 @@ function agmSection(){
 }
 function renderAD(){
   if (!(ME && ME.admin)) return '<div class="banner warn">The Admin tab is for the Admin role.</div>';
-  return '<h3 style="margin-top:0">Admin</h3>'+agmSection()+mtSection()+'<h4 style="margin-top:22px">Trade Board tools</h4>'+adminTools();
+  return '<h3 style="margin-top:0">Admin</h3>'+agmSection()+sheetsSection()+mtSection()+'<h4 style="margin-top:22px">Trade Board tools</h4>'+adminTools();
 }
 
 
 // Maintenance mode and backups (Admin tab). The server keeps the flag and the backups; this only shows and asks.
-var mt = {owner:true, loaded:false, loading:false, busy:false, on:false, by:'', at:'', backups:[], sel:'', ask:'', restoreArm:false, msg:'', prune:null};
-var demoMt = {on:false, backups:[]};
+var mt = {owner:true, loaded:false, loading:false, busy:false, on:false, by:'', at:'', backups:[], sel:'', ask:'', restoreArm:false, msg:'', prune:null, sheets:{layout:'', contracts:''}, shLay:null, shCon:null};
+var demoMt = {on:false, backups:[], sheets:null};
 function mtCall(body, onOk){
+  mt.src = body.action==='sheetsset' ? 'sh' : '';
   mt.busy = true; render();
   var done = function(o){
     mt.busy = false; mt.loading = false;
@@ -802,6 +791,7 @@ function mtCall(body, onOk){
       mt.backups = o.backups || mt.backups; mt.loaded = true;
       if (mt.backups.every(function(b){ return b.name!==mt.sel; })) mt.sel = mt.backups.length ? mt.backups[0].name : '';
       if ('prune' in o) mt.prune = o.prune;
+      if (o.sheets) mt.sheets = o.sheets;
       if (onOk) onOk(o);
     }
     render();
@@ -816,6 +806,7 @@ function demoMtCall(b){
   var d = demoMt, st = function(x){ var o = {maint:{on:d.on, by:d.on?'demo':'', at:d.on?'now':''}, backups:d.backups.slice().reverse()}; for (var k in (x||{})) o[k] = x[k]; return o; };
   var add = function(reason){ d.backups.push({name:'Backup demo '+(d.backups.length+1), reason:reason, by:'demo', at:'now (demo)', posts:D.posts.length, notes:Object.keys(D.notes||{}).length, agms:0}); if (d.backups.length>5) d.backups.shift(); };
   if (b.action==='adminstate') return st();
+  if (b.action==='sheetsset') { var ds = demoMt.sheets = demoMt.sheets || {layout:'', contracts:''}; if (b.layout) ds.layout = b.layout; if (b.contracts) ds.contracts = b.contracts; return st({sheets:ds, sheetsMsg:'Saved (demo).'}); }
   if (b.action==='maintset') { if (b.on && !d.on) { d.on = true; add('Maintenance switched on'); } else if (!b.on) { d.on = false; return st({prune:{removed:[], aborted:''}}); } return st(); }
   if (b.action==='backupnow') { add('Manual backup'); return st(); }
   if (b.action==='restore') { if (!d.on) return {postError:'Switch maintenance mode on first. A restore replaces the live Trade Board.'}; add('Before restoring '+b.name); return st({prune:{removed:[], aborted:''}}); }
@@ -828,13 +819,23 @@ function mtPruneText(){
   if (r.aborted) return 'Cleanup of old Trade Board posts was skipped: '+r.aborted+'.';
   return r.removed.length ? 'Cleanup removed '+r.removed.length+' post'+(r.removed.length===1?'':'s')+' for picks that are no longer owned: '+r.removed.join('; ')+'.' : 'Cleanup checked the Trade Board: no outdated posts.';
 }
+function sheetsSection(){
+  if (!mt.loaded && !mt.loading) setTimeout(loadMt, 0);
+  var L = mt.shLay!=null ? mt.shLay : '', C = mt.shCon!=null ? mt.shCon : '';
+  return '<h4 style="margin-top:22px">Season sheets</h4>'+
+    '<div class="note">Paste a Google Sheets link or ID to replace the draft layout file or the contracts sheet. Leave a box empty to keep it. The sheet must be shared with the account that runs the script. A new draft layout file may ask you to click Allow access in the Draft Board sheet.</div>'+
+    '<div class="controls" style="margin-top:8px"><label style="flex:1 1 320px">Draft layout file<input type="text" id="shLay" placeholder="Current: '+esc(mt.sheets.layout || 'not set')+'" value="'+esc(L)+'" autocomplete="off"></label></div>'+
+    '<div class="controls"><label style="flex:1 1 320px">Contracts sheet<input type="text" id="shCon" placeholder="Current: '+esc(mt.sheets.contracts || 'not set')+'" value="'+esc(C)+'" autocomplete="off"></label></div>'+
+    '<div class="controls"><button data-act="shsave"'+(mt.busy||!mt.loaded||!(L.trim()||C.trim())?' disabled':'')+'>Save sheets</button></div>'+
+    (mt.msg && mt.src==='sh' ? '<div class="banner warn" style="margin-top:8px">'+esc(mt.msg)+'</div>' : '');
+}
 function mtSection(){
   if (!mt.loaded && !mt.loading) setTimeout(loadMt, 0);
   var h = '<h4 style="margin-top:22px">Maintenance mode</h4>'+
     '<div class="note">Takes the site offline for everyone except Admins, so updates can be pushed. Nothing is deleted, and saves are paused. A backup is taken when it goes on.</div>'+
     (mt.owner ? '' : '<div class="note">Only the maintenance owner can switch maintenance mode or restore a backup. Other Admins can still back up, run the cleanup, and see the site.</div>')+
     '<div class="controls" style="margin-top:8px"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mtBox"'+(mt.on?' checked':'')+(mt.busy||!mt.loaded||!mt.owner?' disabled':'')+'><span>Maintenance mode is <b>'+(mt.on?'ON':'off')+'</b>'+(mt.on&&mt.by?' (since '+esc(mt.at)+', by '+esc(mt.by)+')':'')+'</span></label></div>';
-  if (mt.msg) h += '<div class="banner warn" style="margin-top:8px">'+esc(mt.msg)+'</div>';
+  if (mt.msg && mt.src!=='sh') h += '<div class="banner warn" style="margin-top:8px">'+esc(mt.msg)+'</div>';
   if (mt.ask) {
     h += '<div class="banner warn" style="margin-top:8px">'+(mt.ask==='on' ?
         '<b>Switch maintenance ON?</b> Everyone except Admins will see a “back soon” page and nobody can save. A backup is taken first.' :
@@ -1080,45 +1081,6 @@ function renderNotes(me, canEdit){
     '<div class="controls"><button data-act="tbnotes"'+(tbBusy?' disabled':'')+'>Save notes</button></div></div>';
 }
 function noteHtml(gm){ var t = (D.notes||{})[gm]; return t ? '<div class="note notetext">'+esc(t)+'</div>' : ''; }
-// Admin test mode: entries in rounds 7-12 (no tier has them, so no real pick is touched), for any GM, marked TEST.
-function isTestPost(x){ var t = D.tierBy[x.t]; return x.r>=7 && (!t || x.r>t.rounds); }
-function adminTest(){
-  if (!(ME && ME.admin)) return '';
-  var T = tbTest, mv = T.ty==='LTU'||T.ty==='LTD', rl = [], i;
-  for (i=7;i<=12;i++) rl.push([i, ord(i)]);
-  var list = T.gm ? D.posts.filter(function(x){ return x.g===T.gm && isTestPost(x); }) : [];
-  var all = D.posts.filter(isTestPost).length;
-  return '<div class="banner warn" style="margin-top:12px"><b>Test mode</b> (Admins only). Entries use rounds 7 to 12, so they never clash with real picks. Ownership is not checked, and they are marked TEST.</div>'+
-    '<div class="controls"><label>Post as<select id="tbTestGm">'+opts([['','Select a GM']].concat(gmOpts()), T.gm)+'</select></label>'+
-    '<label>Type<select id="tbTestTy">'+opts(TYPES,T.ty)+'</select></label>'+
-    '<label>Tier<select id="tbTestT">'+opts([['','Tier']].concat(D.tierNames),T.t)+'</select></label>'+
-    '<label>Round<select id="tbTestR">'+opts([['','Round']].concat(rl),T.r)+'</select></label>'+
-    (mv ? '<label>To round<select id="tbTestTr">'+opts([['','Same round']].concat(rl),T.tr)+'</select></label>' : '')+
-    '<button data-act="tbtestadd"'+(T.gm&&T.t&&T.r&&!tbBusy?'':' disabled')+'>Add test entry</button></div>'+
-    '<textarea id="tbTestTxt" rows="4" placeholder="Or paste test lines, like LTF:&#10;Rival 7th&#10;LTD:&#10;Master 8th -> 9th">'+esc(T.text)+'</textarea>'+
-    '<div class="controls" style="margin-top:10px"><button data-act="tbtestpaste"'+(T.gm&&!tbBusy?'':' disabled')+'>Post test paste (replaces '+(T.gm?esc(T.gm)+'’s':'the chosen GM’s')+' test entries)</button></div>'+
-    (list.length ? '<div>'+list.map(function(x){ return '<div class="prow">'+esc(x.ty+' '+x.t+' '+ord(x.r)+(x.k!==''?' ('+x.k+')':'')+(x.tr!==''||x.tk!==''?' → '+(x.tr!==''?ord(x.tr):'same')+' round'+(x.tk!==''?' ('+x.tk+')':''):''))+
-      '<button class="x" data-act="tbtestdel" data-ty="'+x.ty+'" data-t="'+esc(x.t)+'" data-r="'+x.r+'" data-pk="'+x.k+'" data-tr="'+x.tr+'" data-tk="'+x.tk+'"'+(tbBusy?' disabled':'')+' title="Remove">×</button></div>'; }).join('')+'</div>' : (T.gm?'<div class="note">No test entries for '+esc(T.gm)+'.</div>':''))+
-    '<div class="controls"><button data-act="tbtestclear"'+(T.gm&&!tbBusy?'':' disabled')+'>Remove test entries for '+(T.gm?esc(T.gm):'the chosen GM')+'</button>'+
-    '<button data-act="tbtestclearall"'+(all&&!tbBusy?'':' disabled')+'>Remove ALL test entries ('+all+')</button></div>';
-}
-function tbTestPaste(){
-  var T = tbTest, ta = $('tbTestTxt'); if (ta) T.text = ta.value;
-  var parsed = parseTrades(T.text, D.tierNames), entries = [], bad = [], seen = {};
-  parsed.rows.forEach(function(r){
-    if (r.kind!=='entry') { bad.push('Line '+r.n+': '+r.raw); return; }
-    var e = r.e, t = D.tierBy[e.tier];
-    var inR = function(n){ return n>=7 && n<=12 && t && n>t.rounds; };
-    if (!inR(e.round) || (e.toRound!=='' && !inR(e.toRound))) { bad.push('Line '+r.n+': '+r.raw+' (test rounds are 7 to 12)'); return; }
-    if (e.type==='LTU' && e.toRound!=='' && e.toRound>e.round) { bad.push('Line '+r.n+': '+r.raw+' (trading up goes to the same or an earlier round)'); return; }
-    if (e.type==='LTD' && e.toRound!=='' && e.toRound<e.round) { bad.push('Line '+r.n+': '+r.raw+' (trading down goes to the same or a later round)'); return; }
-    var k = [e.type,e.tier,e.round,e.pick,e.toRound,e.toPick].join('|'); if (seen[k]) return; seen[k] = 1;
-    entries.push({type:e.type, tier:e.tier, round:e.round, pick:e.pick, toRound:e.toRound, toPick:e.toPick});
-  });
-  if (bad.length) { tbMsg = 'Nothing posted. Fix: '+bad.join('; '); render(); return; }
-  if (!entries.length) { tbMsg = 'Nothing to post.'; render(); return; }
-  tbSave({action:'paste', test:true, gm:T.gm, entries:entries}, {okMsg:'Posted '+entries.length+' test entr'+(entries.length===1?'y':'ies')+'.', onOk:function(){ tbTest.text = ''; }});
-}
 function adminNotes(){
   var g = tbAdminNotes.gm, val = tbAdminNotes.text!=null ? tbAdminNotes.text : (g ? (D.notes||{})[g] || '' : '');
   return '<div class="controls" style="margin-top:8px"><label>Edit Notes for<select id="tbAdminGm">'+opts([['','Select a GM']].concat(gmOpts()), g)+'</select></label></div>'+
@@ -1541,11 +1503,6 @@ function setPath(path, val){ var a=path.split('.'), o=S; for (var i=0;i<a.length
 document.addEventListener('change', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.id==='tbMove') { tbPaste.move = el.checked; render(); return; }
-  if (el.id==='tbTestGm') { tbTest.gm = el.value; render(); return; }
-  if (el.id==='tbTestTy') { tbTest.ty = el.value; render(); return; }
-  if (el.id==='tbTestT') { tbTest.t = el.value; return; }
-  if (el.id==='tbTestR') { tbTest.r = el.value; render(); return; }
-  if (el.id==='tbTestTr') { tbTest.tr = el.value; return; }
   if (el.id==='tbAdminGm') { tbAdminNotes = {gm:el.value, text:null}; render(); return; }
   if (el.dataset.k && el.dataset.k!=='tp.q') {
     var v = el.type==='checkbox' ? el.checked : el.value;
@@ -1587,6 +1544,8 @@ var qTimer;
 document.addEventListener('change', function(e){ if (e.target.id==='mtBox') { mt.ask = e.target.checked ? 'on' : 'off'; mt.msg = ''; mt.restoreArm = false; render(); return; } if (e.target.id==='mtSel') { mt.sel = e.target.value; mt.restoreArm = false; render(); return; } if (e.target.id==='agmFr') { agmState.fr = e.target.value; return; } if (e.target.dataset && e.target.dataset.plin) render(); });
 document.addEventListener('toggle', function(e){ if (e.target.dataset && e.target.dataset.admin) tbAdminOpen = e.target.open; if (e.target.dataset && e.target.dataset.counts!==undefined) tcCountsOpen = e.target.open; }, true);
 document.addEventListener('input', function(e){
+  if (e.target.id==='shLay') { mt.shLay = e.target.value; var b1 = document.querySelector('[data-act="shsave"]'); if (b1) b1.disabled = !(mt.shLay.trim() || (mt.shCon||'').trim()); return; }
+  if (e.target.id==='shCon') { mt.shCon = e.target.value; var b2 = document.querySelector('[data-act="shsave"]'); if (b2) b2.disabled = !((mt.shLay||'').trim() || mt.shCon.trim()); return; }
   var el = e.target; lastActivity = Date.now();
   if (el.id==='agmId') { agmState.id = el.value.replace(/[^0-9]/g,''); if (agmState.id!==el.value) el.value = agmState.id; return; }
   if (el.dataset.plin) {
@@ -1604,7 +1563,6 @@ document.addEventListener('input', function(e){
   }
   if (el.id==='tbPasteTxt') { tbPaste.text = el.value; if (tbPaste.res) { tbPaste.res = null; var pv = $('tbPreview'); if (pv) pv.remove(); } return; }
   if (el.id==='tbNotesTxt') { tbNotesDraft = {gm:S.tb.me, text:el.value}; return; }
-  if (el.id==='tbTestTxt') { tbTest.text = el.value; return; }
   if (el.id==='tbAdminNotesTxt') { tbAdminNotes.text = el.value; return; }
   if (el.dataset.k==='tp.q') {
     S.tp.q = el.value; clearTimeout(qTimer);
@@ -1628,15 +1586,11 @@ document.addEventListener('click', function(e){
   if (act==='tbnotes') { var nt = $('tbNotesTxt'); tbSave({action:'notes', gm:S.tb.me, text: nt ? nt.value : ''}, {okMsg:'Notes saved.', onOk:function(){ tbNotesDraft = null; }}); return; }
   if (act==='tbadminnotes') { var an = $('tbAdminNotesTxt'); if (tbAdminNotes.gm && an) { tbSave({action:'notes', gm:tbAdminNotes.gm, text:an.value}, {okMsg:'Notes saved.', onOk:function(){ tbAdminNotes.text = null; }}); } return; }
   if (act==='tbview') { S.tb.view = el.dataset.v; render(); return; }
-  if (act==='tbtestadd') { var T=tbTest, mv2=T.ty==='LTU'||T.ty==='LTD'; if (T.gm && T.t && T.r) tbSave({action:'add', test:true, gm:T.gm, type:T.ty, tier:T.t, round:+T.r, pick:'', toRound:mv2?T.tr:'', toPick:''}, {okMsg:'Test entry saved.'}); return; }
-  if (act==='tbtestpaste') { tbTestPaste(); return; }
-  if (act==='tbtestdel') { var n2=function(v){ return v===''?'':+v; }; tbSave({action:'del', test:true, gm:tbTest.gm, type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n2(el.dataset.pk), toRound:n2(el.dataset.tr), toPick:n2(el.dataset.tk)}, {okMsg:'Removed.'}); return; }
-  if (act==='tbtestclear') { if (tbTest.gm) tbSave({action:'cleartest', gm:tbTest.gm}, {okMsg:'Test entries removed for '+tbTest.gm+'.'}); return; }
-  if (act==='tbtestclearall') { tbSave({action:'cleartest', gm:''}, {okMsg:'All test entries removed.'}); return; }
   if (act==='tbadd') { var A=S.tb.add, mv=A.ty==='LTU'||A.ty==='LTD'; if (A.t && A.r) tbSave({action:'add', type:A.ty, tier:A.t, round:+A.r, pick:A.k, toRound:mv?A.tr:'', toPick:mv?A.tk:''}); return; }
   if (act==='tbdel') { var n=function(v){ return v===''?'':+v; }; tbSave({action:'del', type:el.dataset.ty, tier:el.dataset.t, round:+el.dataset.r, pick:n(el.dataset.pk), toRound:n(el.dataset.tr), toPick:n(el.dataset.tk)}); return; }
   if (act==='mtno') { mt.ask = ''; render(); return; }
   if (act==='mtyes') { var on = mt.ask==='on'; mt.ask = ''; mt.msg = ''; mt.prune = null; mtCall({action:'maintset', on:on}, function(){ mt.msg = on ? 'Maintenance mode is on.' : 'Maintenance mode is off. The site is open to everyone.'; }); return; }
+  if (act==='shsave') { mt.msg = ''; mtCall({action:'sheetsset', layout:(mt.shLay||'').trim(), contracts:(mt.shCon||'').trim()}, function(o){ mt.msg = o.sheetsMsg || 'Saved.'; mt.shLay = null; mt.shCon = null; }); return; }
   if (act==='mtbackup') { mt.msg = ''; mtCall({action:'backupnow'}, function(){ mt.msg = 'Backup taken.'; }); return; }
   if (act==='mtrestore') {
     if (!mt.restoreArm) { mt.restoreArm = true; mt.msg = ''; render(); return; }

@@ -2,7 +2,7 @@
 
 Live draft board for RSC 3s management: Trade Board, Trade Check, Pick Finder, GM Picks, Picks by Tier and Total Picks.
 
-- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: available to RSC Admins, Management, and appropriate staff members such as Transactions and Numbers)
+- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: available to RSC Management, Transaction Committee, and Admins)
 - **Live demo:** https://dba.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in
 
 ## How it works
@@ -46,7 +46,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
 **Who can post.** Everyone with a Management role can view the Trade Board and Trade Check. Only these people can add, remove or paste trades, and only for one GM:
 - **A GM**, for their own franchise. The site finds them from their Discord account through the contracts sheet (the link in `Import!B2`): Discord ID, RSC ID (`MMS` tab), player name (`Contracts` tab), franchise (`Franchises` tab, GM column), then that franchise's GM on the Draft Board. The match is by franchise, not name, because a GM's name can differ between the two sheets.
 - **An Assistant GM**, for their franchise's GM. They need the Assistant GM Discord role (`AGM_ROLE_ID` in `Code.gs`) and exactly one franchise role listed on the **Franchise Roles** tab (Franchise, Role ID, and a backup GM name that `setupTabs` fills in).
-- Admins, Transactions, Numbers and other staff can view only, except **Test mode**: people with the Admin role (`ADMIN_ROLE_ID` in `Code.gs`) get a Test mode section on the **Admin** tab (under Trade Board tools). It adds or pastes entries for any GM in rounds 7 to 12 (no tier has them, so they never clash with real picks), skips the ownership check and marks the rows `TEST` in Posted by. A real paste keeps a GM's TEST rows and a test paste keeps their real rows. **Remove test entries for a GM** and **Remove ALL test entries** clear only TEST rows.
+- Transactions and other staff can view only. People with the Admin role (`ADMIN_ROLE_ID` in `Code.gs`) can add, paste, remove and edit Notes for **any** GM on the Trade Board (demo period, before the site goes live); pick ownership is still checked for the GM they choose. The old Test mode (rounds 7 to 12, TEST rows) is gone.
 The Worker adds the Discord id and roles to every save, so the browser cannot claim to be someone else, and Apps Script checks it again on every write.
 
 **Paste trades.** The **Paste trades** button opens a box with the format and an example. One heading line per type (`LTF`, `LTA`, `LTU`, `LTD`, also `LTTF` and any case), then one pick per line (tiers in full or as Prem, Vet, Chally, Ammy, Tendy, Prosp): `Tier Round [(pick)] [-> [Tier] Round [(pick)]]`, for example `Master 2nd (29)` or `Rival 2nd (30) -> 1st`. The parser also reads the other ways GMs write lists (checked against a real sample in `test/fixtures/trade_board_formats.txt`): the heading at the start of a line (`LTTU: Rival 2nd (54)`), the round first (`1st Round Rival (18)`, `3rd rd Prem`), `rd` / `round` / `Round 2`, several picks or rounds (`Veteran 1st (6, 7)`, `Rival 1st or 2nd`), the pick in the round as an ordinal (`Elite 1st (3rd)`, `(3rd pick in rd)`, looked up in the draft), `into the 3rd` as a move, and copied markdown escapes. Remarks in brackets (`(might be a keeper)`) and trailing `*` are left out and shown. Vague lines (`All Picks`, `Anything Rival`, `6ths in Master, ...`) are never guessed. **Preview** shows how each line was read:
@@ -73,7 +73,7 @@ Script Property `AGM_CHECK` sets the mode: `report` (the default: nobody is bloc
 
 ## Admin tab, maintenance mode and backups
 
-The **Admin** tab (Admin role only) holds three things, plus the Trade Board tools (Clear, edit anyone's Notes, Test mode).
+The **Admin** tab (Admin role only) holds three things, plus the Trade Board tools (Clear, edit anyone's Notes).
 
 - **Assistant GMs added manually:** a Discord ID plus a franchise (at most 2 per franchise). That person can post and edit Notes for the franchise's GM without the Discord roles. Stored on the `Manual AGMs` sheet tab; only the Admin role can change it (checked in Apps Script).
 - **Maintenance mode:** a checkbox with a confirmation. While on, everyone except Admins gets a "back soon" page (the Worker asks Apps Script for the flag, remembered 10 s; if it cannot be read within 5 s the site stays up, and it is not asked again for a minute) and Apps Script refuses every Trade Board save. Nothing is deleted. Switching it **off** first removes posts for picks that were traded away meanwhile (see above), then opens the site. If the cleanup's safety stop trips, the Admin tab says so and offers "Run anyway".
@@ -104,7 +104,7 @@ The demo data is invented: fake GMs and franchises, all 10 tiers with 8 to 32 te
 | Page or Worker change | Edit `public/index.html` or `worker.js` and push to `main`. Workers Builds deploys in about a minute. |
 | `Code.gs` change | Paste into Apps Script, then **Deploy > Manage deployments > Edit > New version**. The `/exec` URL stays the same. |
 | Who gets in | Edit `MGMT_ROLE_IDS` (comma-separated role ids) in `wrangler.jsonc` and push. |
-| New season | The DBA sheet stays the same. Point `Import!B1` at the new draft layout file (its name carries the "S##"), or type the label in `Import!B3`, and `Import!B2` at the new contracts sheet (it links GMs to Discord). Franchise renames: edit the names on the Franchise Roles tab. See `NEW-SEASON.md`. |
+| New season | The DBA sheet stays the same. Use the **Season sheets** section of the Admin tab (or edit the cells) to point `Import!B1` at the new draft layout file (its name carries the "S##"), or type the label in `Import!B3`, and `Import!B2` at the new contracts sheet (it links GMs to Discord). Franchise renames: edit the names on the Franchise Roles tab. See `NEW-SEASON.md`. |
 | Rotate a secret | `npx wrangler secret put NAME`. For `GAS_SECRET`, also update the Script Property. Changing `SESSION_SECRET` signs everyone out. |
 | Demo data | Edit `scripts/make-demo-data.mjs`, run it and commit `public/demo-data.json`. |
 | Tests | `node --test test/` (Worker sign-in, access rules and proxy with Discord and Apps Script mocked; `Code.gs` against a fake sheet; the paste parser). |

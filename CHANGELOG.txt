@@ -4,6 +4,17 @@ Baseline: the Apps Script web app handed off on Nov 24-25, 2026
 GM Picks, Picks by Tier, Total Picks).
 
 =====================================================================
+Dec 6, 2026
+=====================================================================
+
+- Admin Test mode removed. The Admin role can now add, paste, remove and edit Notes for any GM
+  on the Trade Board (for demos before the site goes live). Pick ownership is still checked.
+- Sign-in message now reads "Available to RSC Management, Transaction Committee, and Admins".
+- The Numbers role (607719471196536843) no longer gets in (removed from MGMT_ROLE_IDS).
+- Admin tab: new "Season sheets" section. Admins paste a link or ID for the draft layout file (Import!B1) and the
+  contracts sheet (Import!B2). The script must be able to open the sheet; SHEET_ID is unchanged.
+
+=====================================================================
 Nov 26, 2026
 =====================================================================
 
