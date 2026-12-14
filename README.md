@@ -5,6 +5,8 @@ Live draft board for RSC 3s management: Trade Board, Trade Check, Pick Finder, G
 - **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: available to RSC Management, Transaction Committee, and Admins)
 - **Live demo:** https://dba.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in
 
+**Independent of Lineups & Tryouts.** This site has its own repo, Worker and Apps Script project. Deploying or changing it never touches Lineups, and the reverse. The two `worker.js` files started from the same code and have diverged, so a bug fix in one is not copied to the other: make it in each file and test it there. The one shared piece is the deploy script `.clasp-tool\deploy.ps1`; a change to it affects both sites' deploys.
+
 ## How it works
 
 ```

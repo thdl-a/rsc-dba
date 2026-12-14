@@ -21,8 +21,9 @@
 // Cron (only with APP.cronWarm and a "triggers" entry in wrangler.jsonc): every minute, while someone is online,
 // asks Apps Script to re-read the sheet (?action=warm), so changes in the sheet reach the site within about a minute.
 
-// ---- Per-app settings: the ONLY part that differs between the DBA and Lineups. ----
-// Everything below this block is identical in both repos; copy fixes across as they are.
+// ---- Per-app settings for RSC Trade Hub (DBA). ----
+// This file is independent of the Lineups worker.js. The two started from the same code and have since diverged.
+// A fix made here is NOT copied to Lineups automatically: port it by hand, and test it there first.
 const APP = {
   title: 'RSC Trade Hub',
   requireRole: true,                // member must have one of MGMT_ROLE_IDS
