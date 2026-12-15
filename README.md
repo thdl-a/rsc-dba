@@ -88,6 +88,10 @@ The **Admin** tab (Admin role only) holds three things, plus the Trade Board too
 
 Each side has **+ Add player**: type a name from that GM's own roster (names only; Rostered players on the contracts sheet, tab `Contracts`: A RSC ID, B Player, C Franchise, D Team, G Status, J Tier) and pick the destination team (one of the other GM's teams). The summary line is `<@discord id> to Team`: when a player is picked, the page asks the server (Apps Script action `mentions`) for that one player's Discord id from the `MMS` tab, matched by RSC ID. The field keeps showing the name. If a player has no Discord link the name is used and a note says so. Discord ids are never in the cached board data.
 
+## Look
+
+The page matches rscna.com and Lineups (tokens and rules in `DESIGN.md` one folder up). Inter is served from `public/fonts/`; the two font files are the only files under `/fonts/` that the Worker serves before sign-in (the sign-in page needs them). The theme is chosen from the account menu (Dark by default, Light, Auto) and kept in `localStorage` key `rscTheme`.
+
 ## Demo mode
 
 `/demo` serves the same page. The page sees `/demo` in its path and switches to demo mode:

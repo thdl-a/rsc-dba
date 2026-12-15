@@ -190,16 +190,20 @@ header #online:hover{border-color:var(--headLine)}
 #online:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#3ba55d;margin-right:6px}
 .olist{list-style:none;margin:0;padding:0 8px 4px;max-height:50vh;overflow-y:auto}
 .olist li{padding:3px 0}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#22262e;color:#e8eaed;border:1px solid #363c47;padding:8px 14px;border-radius:10px;font-size:13px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.toast.undo{display:flex;align-items:center;gap:14px;padding:8px 8px 8px 14px}
+.toast.undo button{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:600;padding:4px 12px}
+header .menu .startover{width:100%;text-align:left;padding:7px 8px;margin-top:2px}
 .demo-badge{background:var(--accent);color:#1a1d23;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
 </style>
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Trade Hub</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over (you can undo it)"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Trade Hub</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated"></span>
-    <button id="refreshBtn" title="Re-read the sheet"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span class="lbl">Refresh</span></button>
+    <button id="refreshBtn" title="Re-read the sheets"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span class="lbl">Refresh</span></button>
     <div class="pop" id="onlineWrap" hidden>
       <button id="online" data-pop aria-controls="onlineMenu" aria-expanded="false" title="Who is online"></button>
       <div class="menu" id="onlineMenu" hidden><div class="mhead">Online now</div><ul class="olist" id="onlineList"></ul></div>
@@ -209,6 +213,7 @@ header #online:hover{border-color:var(--headLine)}
       <div class="menu" id="acctMenu" hidden>
         <div class="mhead" id="acctHead"></div>
         <div class="mrow"><span>Theme</span><span class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="auto" aria-pressed="false">Auto</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></span></div>
+        <button type="button" class="startover" data-act="startOver" title="Clear everything you have entered and go back to the Trade Board. You can undo it right after.">Start over</button>
         <span id="signout"></span>
       </div>
     </div>
@@ -232,7 +237,7 @@ var API_DATA = '/api/data', API_POST = '/api/post';
 var TABS = [
   ['tb','Trade Board'],['tc','Trade Check'],['pf','Pick Finder'],['gp','GM Picks'],['pbt','Picks by Tier'],['tp','Total Picks']
 ];
-var S = {
+function blankState(){ return {
   tab:'tb',
   tb:{me:'',add:{ty:'LTF',t:'',r:'',k:'',tr:'',tk:''},weak:false,view:'mine',bt:'All',br:'All',bg:'All',owned:false,clr:''},
   pf:{tier:'',round:1,keepers:false},
@@ -240,7 +245,8 @@ var S = {
   gp:{gm:'',tier:'All',keepers:true},
   pbt:{tier:'All',hl:''},
   tp:{sort:'gm',dir:1,tier:'All',q:''}
-};
+}; }
+var S = blankState();
 var IC_REFRESH = '<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>';
 var D = null;          // indexed data
 var ME = null;         // who this person may post for (/api/me): {canPost, gm, franchise, how, why}
@@ -475,6 +481,40 @@ function fail(err){
   else { $('checks').className=''; $('checks').innerHTML = '<div class="banner bad">Refresh failed: '+msg+'. Showing data from '+timeStr(D.builtAt)+'.</div>'; }
 }
 
+// A destructive action that can be taken back: run it, then offer Undo for a while (one such toast at a time).
+// Undo only applies while nothing else has changed since; otherwise it would overwrite newer work.
+// Ctrl+Z (or Cmd+Z) also undoes it, when the cursor is not in a text field.
+function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.setAttribute('role','status'); document.body.appendChild(t); t.textContent=msg; setTimeout(function(){ t.remove(); }, 1800); }
+var undoToast = null, undoRun = null;
+function undoable(msg, change, focusBack){
+  var before = JSON.stringify(S);
+  change(); render();
+  var after = JSON.stringify(S);
+  if (undoToast) undoToast.remove();
+  var t = undoToast = document.createElement('div'); t.className = 'toast undo'; t.setAttribute('role','status');
+  document.body.appendChild(t);   // attach the (empty) live region first, then fill it, so it is announced
+  var label = document.createElement('span'); label.textContent = msg;
+  var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo';
+  var gone = function(){ t.remove(); if (undoToast===t) { undoToast = null; undoRun = null; } };
+  var run = undoRun = function(){
+    if (JSON.stringify(S) !== after) { gone(); toast('Undo is no longer available: what you entered has changed since.'); return; }
+    S = JSON.parse(before); gone(); renderTabs(); render();
+    var f = focusBack && document.querySelector(focusBack); if (f) f.focus();
+  };
+  b.addEventListener('click', run);
+  t.appendChild(label); t.appendChild(b);
+  setTimeout(gone, 12000);
+}
+// Start over: everything entered on every tab (Trade Check lines, filters, selections), back to the Trade Board. Undo brings it all back.
+// Posted Trade Board entries live on the server, and an unsent paste or Notes draft stays as it is.
+function startOver(focusBack){
+  undoable('Started over.', function(){
+    S = blankState();
+    if (D) fixState();
+    renderTabs();
+  }, focusBack);
+}
+
 // reset selectors whose value no longer exists (tier removed, GM gone)
 function fixState(){
   var tn = D.tierNames;
@@ -504,14 +544,17 @@ function fixState(){
 }
 
 // ---------- header, checks, tabs ----------
+// "S28" -> "Season 28", the same wording as Lineups.
+function seasonNum(x){ var m = /(\d+)/.exec(String(x||'')); return m ? +m[1] : -1; }
+function seasonLabel(x){ var n = seasonNum(x); return n>=0 ? 'Season '+n : String(x||'').trim(); }
 function renderHeader(){
   var pill = $('statusPill');
   if (D.stale) { pill.className='pill bad'; pill.textContent='Saved copy'; }
   else if (D.issues.length) { pill.className='pill warn'; pill.textContent=D.issues.length+' data issue'+(D.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
-  $('season').textContent = D.season || '';
-  document.title = 'RSC Trade Hub' + (D.season ? ' • '+D.season : '');
+  $('season').textContent = D.season ? seasonLabel(D.season) : '';
+  document.title = 'RSC Trade Hub' + (D.season ? ' • '+seasonLabel(D.season) : '');
   renderChecks();
 }
 function renderChecks(){
@@ -1238,6 +1281,13 @@ document.addEventListener('mousedown', function(e){
   var it = e.target.closest('[data-cbpick]'); if (it) tcPick(box.parentNode.querySelector('input'), it.dataset.cbpick);
 });
 document.addEventListener('keydown', function(e){
+  if ((e.ctrlKey||e.metaKey) && !e.shiftKey && !e.altKey && (e.key==='z'||e.key==='Z') && undoRun) {
+    var tg = e.target && e.target.tagName;
+    if (tg==='INPUT' || tg==='TEXTAREA' || tg==='SELECT') return;   // keep the browser's own undo in text fields
+    e.preventDefault(); undoRun();
+  }
+});
+document.addEventListener('keydown', function(e){
   var inp = e.target; if (!inp.dataset || !inp.dataset.plin) return;
   var box = inp.parentNode.querySelector('.cbl'); if (!box) return;
   var items = box.querySelectorAll('[data-cbpick]'), cur = box.querySelector('.on'), idx = -1, i;
@@ -1588,7 +1638,16 @@ document.addEventListener('input', function(e){
 });
 document.addEventListener('click', function(e){
   lastActivity = Date.now();
-  if (e.target.closest && e.target.closest('#home')) { try { localStorage.removeItem(STATE_KEY); } catch(x) {} return; }  // start over
+  var home = e.target.closest && e.target.closest('#home');
+  if (home) {   // a plain click starts over (with Undo); Ctrl/Cmd/Shift/middle-click just opens the page without clearing anything
+    if (e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); startOver('#home'); return;
+  }
+  if (e.target.closest && e.target.closest('[data-act="startOver"]')) {
+    var pop = $('acctMenu'), ab = $('acctBtn');
+    if (pop && !pop.hidden && ab) { ab.click(); ab.focus(); }   // close the menu through its own toggle so its open/closed state stays in step
+    startOver('#acctBtn'); return;
+  }
   var el = e.target.closest('button,th[data-sort]');
   if (!el) return;
   if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); return; }

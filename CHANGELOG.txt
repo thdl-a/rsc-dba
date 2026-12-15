@@ -4,6 +4,21 @@ Baseline: the Apps Script web app handed off on Nov 24-25, 2026
 GM Picks, Picks by Tier, Total Picks).
 
 =====================================================================
+Dec 14, 2026
+=====================================================================
+
+- New look to match rscna.com and Lineups: dark charcoal with the amber accent, the Inter font (served from this site),
+  rounded cards, and a translucent header with a season pill. Dark is now the default; Light and Auto stay in the menu
+  under your Discord name (anyone who never chose a theme now sees Dark).
+- The Discord sign-in, no-access and message pages use the same look (amber button instead of Discord blue).
+- Total Picks colours are retuned for Dark (same meaning: 1-4 low, 5-7 green steps, 8+ too many).
+- Fixed a phone-width overflow on the Trade Board and Trade Check. Nothing about posting, roles or data changed.
+- Season shows as "Season 27" in a pill (same wording as Lineups), and the browser tab title carries it too.
+- Clicking the logo no longer wipes what you entered at once: it now shows an Undo for 12 seconds (Ctrl+Z works too).
+  Ctrl+click or middle-click just opens the page. New "Start over" item in the menu under your Discord name does the
+  same. Posted Trade Board entries are never touched, and an unsent paste or Notes draft stays as it is.
+
+=====================================================================
 Dec 6, 2026
 =====================================================================
 
