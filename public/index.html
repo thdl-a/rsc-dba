@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="rsc-logo.png">
 <title>RSC Trade Hub</title>
 <script>try{var _t=localStorage.getItem("rscTheme");var _d=!_t||_t==="dark"||(_t!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",_d?"dark":"light");}catch(e){document.documentElement.setAttribute("data-theme","dark");}</script>
 <style>
@@ -144,7 +145,8 @@ textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;backgrou
 .loading{padding:40px;text-align:center;color:var(--muted)}
 .hidden{display:none}
 .grid2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
-@media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+@media (max-width:1100px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.grid2>*{min-width:0}
 h3{font-weight:700;letter-spacing:-.01em}
 h4{margin:0 0 6px;font-size:14px;font-weight:700;letter-spacing:-.01em}
 /* Trade Board */
