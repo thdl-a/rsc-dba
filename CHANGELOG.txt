@@ -14,9 +14,9 @@ Dec 14, 2026
 - Total Picks colours are retuned for Dark (same meaning: 1-4 low, 5-7 green steps, 8+ too many).
 - Fixed a phone-width overflow on the Trade Board and Trade Check. Nothing about posting, roles or data changed.
 - Season shows as "Season 27" in a pill (same wording as Lineups), and the browser tab title carries it too.
-- Clicking the logo no longer wipes what you entered at once: it now shows an Undo for 12 seconds (Ctrl+Z works too).
-  Ctrl+click or middle-click just opens the page. New "Start over" item in the menu under your Discord name does the
-  same. Posted Trade Board entries are never touched, and an unsent paste or Notes draft stays as it is.
+- Clicking the logo starts over without reloading the page (Ctrl+click or middle-click just opens it). New "Start over"
+  item in the menu under your Discord name does the same. Posted Trade Board entries are never touched, and an unsent
+  paste or Notes draft stays as it is. There is no Undo here: the Trade Hub only shows data, nothing is lost.
 
 =====================================================================
 Dec 6, 2026
