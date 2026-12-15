@@ -18,6 +18,8 @@ Dec 14, 2026
 - Clicking the logo starts over without reloading the page (Ctrl+click or middle-click just opens it). New "Start over"
   item in the menu under your Discord name does the same. Posted Trade Board entries are never touched, and an unsent
   paste or Notes draft stays as it is. There is no Undo here: the Trade Hub only shows data, nothing is lost.
+- Fix: if the data had not loaded yet, clicking the logo or Start over did nothing. It now clears your entries and
+  reloads the page, which also tries the data again.
 
 =====================================================================
 Dec 6, 2026

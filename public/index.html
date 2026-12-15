@@ -482,9 +482,12 @@ function fail(err){
 
 // Start over: everything entered on every tab (Trade Check lines, filters, selections), back to the Trade Board.
 // Posted Trade Board entries live on the server, and an unsent paste or Notes draft stays as it is.
+// With no data yet (the first load failed), nothing can be drawn, so clear the saved state and reload the page,
+// which also retries the data and the sign-in.
 function startOver(){
   S = blankState();
-  if (D) fixState();
+  if (!D) { try { localStorage.removeItem(STATE_KEY); } catch(e) {} location.reload(); return; }
+  fixState();   // saves the blank state
   renderTabs(); render();
 }
 
