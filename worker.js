@@ -35,7 +35,7 @@ const APP = {
   presence: true,                   // header shows who is online (needs the PRESENCE Durable Object in wrangler.jsonc)
   maintenance: true,                // Admins can switch the site offline from the Admin tab (Apps Script keeps the flag)
   adminRoleId: '400096325678530580', // Discord role "Admin": the only people who still get in during maintenance
-  sessionDays: 3,                    // how long a sign-in lasts; roles are read again at the next sign-in
+  sessionDays: 1,                    // how long a sign-in lasts; roles are read again at the next sign-in
   who: 'Sign-in is limited to people with an RSC management role.',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: 'You need the appropriate elevated role.',
@@ -598,7 +598,7 @@ function demoLink() {
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
-    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + APP.sessionDays + ' days, and your username is saved with anything you post. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
+    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + (APP.sessionDays * 24) + ' hours, and your username is saved with anything you post. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
 }
 function deniedPage(name, msg, notInServer) {
   const join = notInServer ? '<p>Join the RSC Discord server at <a href="' + JOIN_URL + '">discord.gg/rsc</a>, then sign in again.</p>' : '';
@@ -610,7 +610,7 @@ function privacyPage() {
   return shell('What this collects', '<h2>What this collects</h2>' +
     '<h3>When you sign in</h3>' +
     '<ul><li>Discord tells this site your Discord ID, username and roles in the RSC server. It also sends basic profile and server details, such as your nickname and avatar, which are not used or kept.</li>' +
-    '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + APP.sessionDays + ' days.</li>' +
+    '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + (APP.sessionDays * 24) + ' hours.</li>' +
     '<li>The site never sees your password, does not keep your Discord access token, and cannot post to Discord.</li></ul>' +
     '<h3>What is saved</h3>' +
     '<ul><li>Trade Board posts and Notes, with the username of whoever saved them. Posts stay until they are removed or the pick changes hands; Notes stay until they are changed or cleared.</li>' +

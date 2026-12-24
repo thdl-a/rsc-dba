@@ -11,6 +11,7 @@ Dec 24, 2026
 - New "What this collects" page at /privacy, open to everyone: what is collected, where it goes, how long it is kept.
 - The sign-in page now says exactly what signing in shares and keeps (Discord ID, username, role IDs).
 - Signing out now removes the league data saved in the browser. Filters, trade drafts and the theme stay.
+- Sign-ins now last 1 day instead of 3, so a role removed in Discord stops working here within a day.
 
 =====================================================================
 Dec 14, 2026
