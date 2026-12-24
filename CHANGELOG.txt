@@ -4,6 +4,15 @@ Baseline: the Apps Script web app handed off on Nov 24-25, 2026
 GM Picks, Picks by Tier, Total Picks).
 
 =====================================================================
+Dec 24, 2026
+=====================================================================
+
+- Renamed to "Trade Hub" (the RSC prefix is gone) and marked as unofficial on the sign-in page and in every footer.
+- New "What this collects" page at /privacy, open to everyone: what is collected, where it goes, how long it is kept.
+- The sign-in page now says exactly what signing in shares and keeps (Discord ID, username, role IDs).
+- Signing out now removes the league data saved in the browser. Filters, trade drafts and the theme stay.
+
+=====================================================================
 Dec 14, 2026
 =====================================================================
 

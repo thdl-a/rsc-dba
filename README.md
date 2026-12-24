@@ -1,8 +1,10 @@
-# RSC Trade Hub (formerly Draft Board Analyzer)
+# Trade Hub (formerly Draft Board Analyzer)
+
+**Unofficial.** A personal project by w.ntr. It is not run or endorsed by RSC.
 
 Live draft board for RSC 3s management: Trade Board, Trade Check, Pick Finder, GM Picks, Picks by Tier and Total Picks.
 
-- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: available to RSC Management, Transaction Committee, and Admins)
+- **Live site:** https://dba.rscna.workers.dev/ (sign in with Discord: limited to people with an RSC management role)
 - **Live demo:** https://dba.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in
 
 **Independent of Lineups & Tryouts.** This site has its own repo, Worker and Apps Script project. Deploying or changing it never touches Lineups, and the reverse. The two `worker.js` files started from the same code and have diverged, so a bug fix in one is not copied to the other: make it in each file and test it there. The one shared piece is the deploy script `.clasp-tool\deploy.ps1`; a change to it affects both sites' deploys.
@@ -27,9 +29,11 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Google Apps S
    - Not a member (404): no access.
    - Member: access only with at least one role listed in `MGMT_ROLE_IDS`.
    The Discord token is revoked right after this check.
-4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username and an expiry 3 days out (`sessionDays` in the `APP` block of `worker.js`; Lineups uses the same 3). Roles are read again at each sign-in, so a removed role stops working within 3 days; the re-login is silent for people who already approved the app. Nothing is stored on the server. Roles are checked again at the next sign-in, so a removed role takes effect within 3 days at most (Lineups: also 3 days).
+4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username, the member's Discord role ids and an expiry 3 days out (`sessionDays` in the `APP` block of `worker.js`; Lineups uses the same 3). Roles are read again at each sign-in, so a removed role stops working within 3 days; the re-login is silent for people who already approved the app. The session itself is not stored on the server, but other personal data is (see `/privacy`): usernames on posts, Notes, backups and maintenance mode, and Discord ids on the `Manual AGMs` and `AGM Check` tabs. Roles are checked again at the next sign-in, so a removed role takes effect within 3 days at most (Lineups: also 3 days).
 5. Apps Script answers only when the Worker's shared key (`GAS_SECRET`) matches. A direct call to the `/exec` link without the key returns `{"error":"unauthorized"}`. The one public call is `?action=season`, which Lineups & Tryouts uses for its header.
 6. Trade Board saves record the poster's Discord username in column H of the Trade Board tab. **Clear** and editing any GM's Notes need the Admin Discord role (`ADMIN_ROLE_ID` in `Code.gs`), checked on the server; Clear also asks for a second click. The old `ADMIN_PIN` script property is no longer used and can be deleted.
+
+**What it collects.** `/privacy` (open to everyone, linked from the sign-in page and every footer) says what is collected, where it goes and how long it is kept. The text is `privacyPage()` in `worker.js`: update it in the same commit as any change to what is collected, stored or shared.
 
 **Security headers.** Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`. Pages also get a strict `Content-Security-Policy`: scripts run only if they carry a nonce that is new for every response (the Worker stamps it on each `<script>`), and the page may connect, load images and submit forms only to this site; no other site may frame it. It is a second lock behind the page's own escaping. Keep new page code inside `<script>` tags: inline `onclick="..."` handlers, `javascript:` links and outside URLs are blocked (a test in `test/worker.test.mjs` checks this). Because the nonce changes, pages are never served from a cached copy without asking: the demo and other public pages are `no-cache`, and the signed-in page stays `private, no-store` because it shows the username.
 
@@ -90,7 +94,7 @@ Each side has **+ Add player**: type a name from that GM's own roster (names onl
 
 ## Look
 
-The page matches rscna.com and Lineups (tokens and rules in `DESIGN.md` one folder up). Inter is served from `public/fonts/`; the two font files are the only files under `/fonts/` that the Worker serves before sign-in (the sign-in page needs them). The theme is chosen from the account menu (Dark by default, Light, Auto) and kept in `localStorage` key `rscTheme`.
+The page uses the same look as Lineups (tokens and rules in `DESIGN.md` one folder up). Inter is served from `public/fonts/`; the two font files are the only files under `/fonts/` that the Worker serves before sign-in (the sign-in page needs them). The theme is chosen from the account menu (Dark by default, Light, Auto) and kept in `localStorage` key `rscTheme`.
 
 ## Demo mode
 

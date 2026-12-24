@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="rsc-logo.png">
-<title>RSC Trade Hub</title>
+<title>Trade Hub</title>
 <script>try{var _t=localStorage.getItem("rscTheme");var _d=!_t||_t==="dark"||(_t!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",_d?"dark":"light");}catch(e){document.documentElement.setAttribute("data-theme","dark");}</script>
 <style>
 /* Inter, served from this site (the security policy only allows same-site fonts). One variable file per subset covers every weight. */
 @font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-/* Same family as rscna.com and Lineups: charcoal ground, amber accent, Inter. Dark is the default; Light is the same system on light grounds. */
+/* Same look as Lineups: charcoal ground, amber accent, Inter. Dark is the default; Light is the same system on light grounds. */
 :root{
   color-scheme:light;
   --bg:#f1f2f4; --panel:#ffffff; --panel2:#f6f7f9; --ink:#1a1d23; --muted:#5a606b; --line:#dde0e5;
@@ -67,6 +67,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 main{padding:0 16px 40px}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding:2px 16px 28px}
 footer b{color:var(--ink)}
+footer a{color:inherit}
 @media (max-width:520px){main{padding:0 8px 30px}nav{margin:8px 8px 12px}.panel{padding:12px}header{padding:8px 10px;position:static}header h1{font-size:17px}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
 .controls{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-bottom:12px}
@@ -198,7 +199,7 @@ header .menu .startover{width:100%;text-align:left;padding:7px 8px;margin-top:2p
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Trade Hub</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="">Trade Hub</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated"></span>
@@ -221,7 +222,7 @@ header .menu .startover{width:100%;text-align:left;padding:7px 8px;margin-top:2p
 <div id="checks" class="hidden"></div>
 <nav id="tabs"></nav>
 <main><div class="panel" id="view"><div class="loading">Loading picks…</div></div></main>
-<footer>Found a bug? DM <b>w.ntr</b> on Discord<br>Enjoying it so far? Send a 🍪</footer>
+<footer>Unofficial, not endorsed by RSC · <a href="/privacy">Privacy</a> · Bugs? DM <b>w.ntr</b></footer>
 
 <script>
 (function(){
@@ -405,7 +406,10 @@ function apiText(r){
 function signInLink(){ return '<a href="/auth/login?next='+encodeURIComponent(location.pathname+location.search+location.hash)+'">Sign in again</a>'; }
 // keep the last good data in this browser so the next visit shows it instantly
 var DATA_KEY = DEMO ? 'rscdb_demo_data' : 'rscdb_data';
-function remember(json){ try { localStorage.setItem(DATA_KEY, json); } catch(e) {} }
+var signedOut = false;   // after Sign out, a reply still on its way is not saved again
+function remember(json){ if (signedOut) return; try { localStorage.setItem(DATA_KEY, json); } catch(e) {} }
+// Signing out removes the league data kept in this browser. Filters, trade drafts and the theme stay.
+document.addEventListener('submit', function(e){ if (e.target.closest && e.target.closest('#signout')) { signedOut = true; try { localStorage.removeItem(DATA_KEY); } catch(x) {} } });
 function showSaved(){
   try {
     var json = localStorage.getItem(DATA_KEY); if (!json) return;
@@ -530,7 +534,7 @@ function renderHeader(){
   else { pill.className='pill ok'; pill.textContent='All checks OK'; }
   $('updated').textContent = 'Data as of '+timeStr(D.builtAt);
   $('season').textContent = D.season ? seasonLabel(D.season) : '';
-  document.title = 'RSC Trade Hub' + (D.season ? ' • '+seasonLabel(D.season) : '');
+  document.title = 'Trade Hub' + (D.season ? ' • '+seasonLabel(D.season) : '');
   renderChecks();
 }
 function renderChecks(){
@@ -1735,7 +1739,7 @@ load(false);
 })();
 </script>
 <script>
-(function(){   // Theme (Auto / Light / Dark) in the account menu. Dark is the default, like rscna.com.
+(function(){   // Theme (Auto / Light / Dark) in the account menu. Dark is the default.
   var r=document.documentElement, T='dark';
   try{T=localStorage.getItem('rscTheme')||'dark';}catch(e){}
   if(['auto','light','dark'].indexOf(T)<0)T='auto';
