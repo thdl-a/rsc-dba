@@ -7,6 +7,7 @@ GM Picks, Picks by Tier, Total Picks).
 Dec 31, 2026
 =====================================================================
 
+- Trade Board form: "To round" now follows the direction. Trading up offers the same or an earlier round, trading down the same or a later one. "To pick" in the same round offers only better (up) or worse (down) picks than the one you give. A "To round" / "To pick" that a later change makes invalid is reset to "Same round" / "Any".
 - The GM name column now stays in place when you scroll a table sideways (Trade Board, Trade matches and Total Picks), the same way the header stays when you scroll down. Most useful on a phone.
 
 =====================================================================

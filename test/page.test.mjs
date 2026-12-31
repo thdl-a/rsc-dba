@@ -20,3 +20,30 @@ scripts.forEach((src, i) => {
     assert.doesNotThrow(() => new vm.Script(src, { filename: 'index.html#script' + (i + 1) }));
   });
 });
+
+// Trade Board add form: trading up goes to the same or an earlier round, trading down to the same or a later one.
+// (Only the Trade Hub has these helpers; the check is skipped where they do not exist.)
+const dirSrc = HTML.match(/function toRoundOk[\s\S]*?\r?\n}\r?\n/);
+test('add form direction rules (LTU up / LTD down)', { skip: !dirSrc }, () => {
+  const ctx = { D: { own: { 'Me|Master|2': [29, 40] } } };
+  vm.runInNewContext(dirSrc[0].replace(/^/, '') + '\nthis.r=toRoundOk;this.p=toPickOk;', ctx);
+  const { r, p } = ctx;
+  assert.equal(r('LTU', 2, 1), true);
+  assert.equal(r('LTU', 2, 2), true);
+  assert.equal(r('LTU', 2, 3), false);
+  assert.equal(r('LTD', 2, 3), true);
+  assert.equal(r('LTD', 2, 1), false);
+  assert.equal(r('LTU', '', 5), true);
+  // same round, a specific pick: LTU needs a lower number, LTD a higher one
+  assert.equal(p('LTU', 2, 29, '', 20, 'Me', 'Master'), true);
+  assert.equal(p('LTU', 2, 29, '', 35, 'Me', 'Master'), false);
+  assert.equal(p('LTD', 2, 29, '', 35, 'Me', 'Master'), true);
+  assert.equal(p('LTD', 2, 29, '', 20, 'Me', 'Master'), false);
+  // any pick: LTU may go below the worst pick owned, LTD above the best
+  assert.equal(p('LTU', 2, '', '', 35, 'Me', 'Master'), true);
+  assert.equal(p('LTU', 2, '', '', 45, 'Me', 'Master'), false);
+  assert.equal(p('LTD', 2, '', '', 30, 'Me', 'Master'), true);
+  assert.equal(p('LTD', 2, '', '', 10, 'Me', 'Master'), false);
+  // a different round: any pick is fine
+  assert.equal(p('LTU', 2, 29, 1, 60, 'Me', 'Master'), true);
+});

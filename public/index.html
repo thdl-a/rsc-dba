@@ -605,6 +605,15 @@ function wants(x){
   });
 }
 function validPost(x){ return x.ty==='LTF' || gives(x).length>0; }
+// Direction rules for the add form. Rounds: LTU goes to the same or an earlier round, LTD to the same or a later one.
+// Picks (only when the move stays in the same round): LTU needs a better (lower) pick number than what you give, LTD a worse one.
+function toRoundOk(ty, r, j){ r=+r; return !r || (ty==='LTU' ? j<=r : ty==='LTD' ? j>=r : true); }
+function toPickOk(ty, r, k, tr, p, me, t){
+  if (tr!=='' && +tr!==+r) return true;
+  var g = k!=='' ? [+k] : (D.own[me+'|'+t+'|'+r]||[]).map(Number);
+  if (!g.length) return true;
+  return ty==='LTU' ? p<Math.max.apply(null,g) : ty==='LTD' ? p>Math.min.apply(null,g) : true;
+}
 function postText(x){
   if (x.ty==='LTF') return fmt(x.t,x.r,x.k===''?[]:[x.k]);
   var from = fmt(x.t,x.r,gives(x));
@@ -664,10 +673,11 @@ function renderTB_(){
       if (giveType) D.picks.forEach(function(p){ if (p.w===me && !p.k && p.t===A.t && !inList(roundOpts,p.r)) roundOpts.push(p.r); });
       else if (D.tierBy[A.t]) for (var i=1;i<=D.tierBy[A.t].rounds;i++) roundOpts.push(i);
       roundOpts.sort(function(a,b){return a-b;});
-      if (D.tierBy[A.t]) for (var j=1;j<=D.tierBy[A.t].rounds;j++) toRounds.push([j,ord(j)]);
+      // Trading up goes to the same or an earlier round, trading down to the same or a later one ("Same round" is the blank choice)
+      if (D.tierBy[A.t]) for (var j=1;j<=D.tierBy[A.t].rounds;j++) if (toRoundOk(A.ty,A.r,j) && j!==+A.r) toRounds.push([j,ord(j)]);
     }
     if (A.t && A.r) pickOpts = (giveType ? (D.own[me+'|'+A.t+'|'+A.r]||[]) : roundPicks(A.t,A.r).map(function(p){return p.p;})).map(function(p){ return [p,String(p)]; });
-    if (A.t && A.r) toPicks = roundPicks(A.t, A.tr===''?A.r:A.tr).filter(function(p){ return p.w!==me; }).map(function(p){ return [p.p, p.p+' ('+p.w+')']; });
+    if (A.t && A.r) toPicks = roundPicks(A.t, A.tr===''?A.r:A.tr).filter(function(p){ return p.w!==me && toPickOk(A.ty,A.r,A.k,A.tr,p.p,me,A.t); }).map(function(p){ return [p.p, p.p+' ('+p.w+')']; });
     var key = me+'|'+A.ty+'|'+A.t+'|'+A.r+'|'+A.k+'|'+(moveType?A.tr:'')+'|'+(moveType?A.tk:'');
     var dup = A.t && A.r && D.postSet[key];
     var can = A.t && A.r && !dup && !tbBusy;
@@ -1563,6 +1573,9 @@ document.addEventListener('change', function(e){
     if (kk==='tb.add.r') { TA.k=''; TA.tk=''; }
     if (kk==='tb.add.tr') TA.tk='';
     if (/^tb\.add\.(r|k|tr|tk)$/.test(kk) && !el.value) setPath(kk,'');
+    // Direction rules: drop a "To round" / "To pick" that the new choices no longer allow
+    if (TA.tr!=='' && !toRoundOk(TA.ty,TA.r,TA.tr)) { TA.tr=''; TA.tk=''; }
+    if (TA.tk!=='' && !toPickOk(TA.ty,TA.r,TA.k,TA.tr,+TA.tk,S.tb.me,TA.t)) TA.tk='';
     if (kk==='tb.me') tbMsg='';
     if (kk==='tb.clr') tbArm=false;
     render();
