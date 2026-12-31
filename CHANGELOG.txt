@@ -4,6 +4,12 @@ Baseline: the Apps Script web app handed off on Nov 24-25, 2026
 GM Picks, Picks by Tier, Total Picks).
 
 =====================================================================
+Dec 31, 2026
+=====================================================================
+
+- The GM name column now stays in place when you scroll a table sideways (Trade Board, Trade matches and Total Picks), the same way the header stays when you scroll down. Most useful on a phone.
+
+=====================================================================
 Dec 24, 2026
 =====================================================================
 
