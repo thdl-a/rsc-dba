@@ -47,3 +47,8 @@ test('add form direction rules (LTU up / LTD down)', { skip: !dirSrc }, () => {
   // a different round: any pick is fine
   assert.equal(p('LTU', 2, 29, 1, 60, 'Me', 'Master'), true);
 });
+
+// The demo has a way back to the sign-in page (an item in the account menu).
+test('demo mode: the account menu has an "Exit demo and sign in" link to /', { skip: !/function shareLink\(\)|demoLoad/.test(HTML) }, () => {
+  assert.match(HTML, /if \(DEMO\) \$\('signout'\)\.innerHTML = '<a class="exitdemo" href="\/">Exit demo and sign in<\/a>'/);
+});

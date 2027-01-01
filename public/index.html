@@ -187,6 +187,8 @@ header .menu button:hover{background:var(--hover);border-color:transparent}
 header .seg button{padding:3px 9px;border-radius:5px;font-size:12px}
 header .seg button[aria-pressed="true"]{background:var(--accent);color:var(--onAccent);font-weight:600}
 #signout:empty{display:none}
+#signout a.exitdemo{display:block;margin:6px 0 0;padding:8px 8px 7px;border-top:1px solid var(--line);color:var(--accent);font-weight:600;text-decoration:none}
+#signout a.exitdemo:hover{text-decoration:underline}
 #signout form{display:block;margin:6px 0 0;padding-top:6px;border-top:1px solid var(--line)}
 header #signout button{width:100%;text-align:left;padding:7px 8px}
 #acctBtn{display:inline-flex;align-items:center;gap:6px;max-width:220px}
@@ -1736,6 +1738,7 @@ function noteActivity(){
 });
 
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Changes stay in this browser.">Demo – sample data</span>';
+if (DEMO) $('signout').innerHTML = '<a class="exitdemo" href="/">Exit demo and sign in</a>';   // the demo has no sign-out form; this is the way back to the sign-in page
 // "Currently online": heartbeat every 2 min while the page is visible and in use (not after 30 idle minutes);
 // the Worker answers with who pinged lately.
 function pingOnline(){
