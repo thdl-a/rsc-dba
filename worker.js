@@ -113,7 +113,7 @@ async function route(request, env, ctx) {
     // Maintenance mode: everyone except Admins gets a "back soon" answer. Nothing is deleted; this only closes the door.
     if (user && APP.maintenance && !isAdmin(user) && await maintenanceOn(env)) {
       if (path.startsWith('/api/')) return json({ error: 'maintenance', postError: MAINT_TEXT, message: MAINT_TEXT }, 503);
-      return html(messagePage('Back soon', '<p>' + esc(APP.title) + ' is down for a short update. Nothing has been lost; your Trade Board entries are safe.</p><p class="small">Please check back in a little while.</p>'), 503);
+      return html(messagePage('Back soon', '<p>' + MAINT_HTML + '</p>'), 503);
     }
     if (path.startsWith('/api/')) {
       if (!user) return json({ error: 'auth', message: 'Your sign-in has expired. Sign in again.' }, 401);
@@ -125,7 +125,7 @@ async function route(request, env, ctx) {
       if (path === '/api/me' && APP.identity) return await apiMe(request, env, user);
       return json({ error: 'not_found' }, 404);
     }
-    if (!user) return html(signInPage(url.pathname + url.search), 401);
+    if (!user) return html(signInPage(url.pathname + url.search, '', APP.maintenance && await maintenanceOn(env)), 401);
     return withUser(await env.ASSETS.fetch(stripConditional(request)), user);
   } catch (err) {
     console.error('worker error', err && err.stack || err);
@@ -476,7 +476,9 @@ async function apiPost(request, env, url, user, ctx) {
 }
 
 // Maintenance flag, read from Apps Script and remembered for MAINT_CACHE_SECONDS. If it cannot be read the site stays up.
-const MAINT_TEXT = 'The site is down for a short update. Try again in a little while.';
+// The one place to edit the maintenance message. MAINT_HTML is trusted markup written here (never user input); MAINT_TEXT is the same words without it.
+const MAINT_HTML = 'The trade hub will open after the draft lottery on Sunday, Jan 3rd. Until then feel free to check out the <a href="/demo/">demo</a> or DM <b>wntr</b> with any questions.';
+const MAINT_TEXT = 'The trade hub will open after the draft lottery on Sunday, Jan 3rd. Until then feel free to check out the demo or DM wntr with any questions.';
 let maintCache = null; // {on, at}
 // Does this member hold one of the roles in TM_ROLE_IDS (comma separated)? Roles are read at sign-in.
 function tmAllowed(env, user) { return hasRole({ roles: user && user.r }, env.TM_ROLE_IDS); }
@@ -662,8 +664,8 @@ function signInButton(next, label) {
 function demoLink() {
   return '<p class="small">Just looking? <a href="/demo/">Try the demo</a> with sample data, no sign-in needed.</p>';
 }
-function signInPage(next, msg) {
-  return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
+function signInPage(next, msg, maint) {
+  return shell('Sign in', '<h2>Sign in to continue</h2>' + (maint ? '<p>' + MAINT_HTML + '</p>' : '') + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
     demoLink());
 }

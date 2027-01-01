@@ -413,16 +413,20 @@ test('maintenance on: everyone except Admins gets "back soon" (page 503, API 503
   scene = flag(true);
   const page = await goWith(w, '/', { headers: { Cookie: gm } });
   assert.equal(page.status, 503);
-  assert.match(await page.text(), /down for a short update/);
+  const pt = await page.text();
+  assert.match(pt, /open after the draft lottery on Sunday, Jan 3rd/);
+  assert.match(pt, /<a href="\/demo\/">demo<\/a>/);
   const api = await goWith(w, '/api/data', { headers: { Cookie: gm } });
   assert.equal(api.status, 503);
-  const o = await api.json(); assert.equal(o.error, 'maintenance'); assert.match(o.message, /short update/);
+  const o = await api.json(); assert.equal(o.error, 'maintenance'); assert.match(o.message, /draft lottery/);
   assert.equal((await goWith(w, '/api/post', { method: 'POST', body: '{}', headers: { Cookie: gm, Origin: ORIGIN } })).status, 503);
   assert.equal((await goWith(w, '/api/me', { headers: { Cookie: gm } })).status, 503);
   assert.equal((await goWith(w, '/', { headers: { Cookie: admin } })).status, 200);
   assert.equal((await goWith(w, '/api/data', { headers: { Cookie: admin } })).status, 200);
   assert.equal((await goWith(w, '/api/me', { headers: { Cookie: admin } })).status, 200);
-  assert.equal((await goWith(w, '/')).status, 401);                                   // signed out: the sign-in page
+  const so = await goWith(w, '/');
+  assert.equal(so.status, 401);                                                        // signed out: the sign-in page, with the message
+  assert.match(await so.text(), /draft lottery/);
   assert.equal((await goWith(w, '/auth/login')).status, 302);                          // and signing in works
   assert.equal((await goWith(w, '/demo/')).status, 200);
 });
